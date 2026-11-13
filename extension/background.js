@@ -262,17 +262,21 @@ function collectLinks(selectionOnly) {
 
 // HLS-/DASH-Listen pro Tab merken; YouTube braucht sie nicht (yt-dlp nimmt die Seiten-URL),
 // andere Seiten liefern so die eigentliche Stream-Adresse.
-const streams = new Map(); // tabId → [{ url, kind }]
+// Mit dem Frame, der sie geladen hat: Ein Klick auf „Video laden“ nimmt die Streams seines Players,
+// nicht die eines früher geöffneten Players im selben Tab.
+const streams = new Map(); // tabId → [{ url, kind, frameId }]
+
+function addStream(tabId, frameId, url, kind) {
+  if (tabId < 0 || /googlevideo\.com/i.test(url)) return;
+  const list = streams.get(tabId) ?? [];
+  if (list.some((s) => s.url === url)) return;
+  list.push({ url, kind, frameId });
+  streams.set(tabId, list.slice(-20));
+}
 
 chrome.webRequest.onBeforeRequest.addListener((details) => {
-  if (details.tabId < 0) return;
   const match = /\.(m3u8|mpd)(\?|$)/i.exec(details.url);
-  if (!match || /googlevideo\.com/i.test(details.url)) return;
-  const list = streams.get(details.tabId) ?? [];
-  if (!list.some((s) => s.url === details.url)) {
-    list.push({ url: details.url, kind: match[1].toLowerCase() === "mpd" ? "dash" : "hls" });
-    streams.set(details.tabId, list.slice(-20));
-  }
+  if (match) addStream(details.tabId, details.frameId, details.url, match[1].toLowerCase() === "mpd" ? "dash" : "hls");
 }, { urls: ["<all_urls>"], types: ["media", "xmlhttprequest", "other"] });
 
 // Dateien, die ein <video>/<audio> direkt abspielt (MP4, WebM …), mit Größe und Typ aus der Antwort.
@@ -285,11 +289,7 @@ chrome.webRequest.onHeadersReceived.addListener((details) => {
   const header = (name) => details.responseHeaders?.find((h) => h.name.toLowerCase() === name)?.value ?? "";
   const mime = header("content-type").split(";")[0].trim().toLowerCase();
   if (/mpegurl|dash\+xml/.test(mime)) {
-    const list = streams.get(details.tabId) ?? [];
-    if (!list.some((s) => s.url === details.url)) {
-      list.push({ url: details.url, kind: mime.includes("dash") ? "dash" : "hls" });
-      streams.set(details.tabId, list.slice(-20));
-    }
+    addStream(details.tabId, details.frameId, details.url, mime.includes("dash") ? "dash" : "hls");
     return;
   }
   if (details.type !== "media" || !/^(video|audio)\//.test(mime)) return;
@@ -298,14 +298,21 @@ chrome.webRequest.onHeadersReceived.addListener((details) => {
   const list = files.get(details.tabId) ?? [];
   const known = list.find((f) => f.url === details.url);
   if (known) { known.size ||= Number(total) || 0; return; }
-  list.push({ url: details.url, size: Number(total) || 0, mime });
+  list.push({ url: details.url, size: Number(total) || 0, mime, frameId: details.frameId });
   files.set(details.tabId, list.slice(-10));
 }, { urls: ["<all_urls>"], types: ["media", "xmlhttprequest", "other"] }, ["responseHeaders"]);
 
 chrome.webNavigation.onCommitted.addListener((details) => {
-  if (details.frameId !== 0) return;
-  streams.delete(details.tabId);
-  files.delete(details.tabId);
+  if (details.frameId === 0) {
+    streams.delete(details.tabId);
+    files.delete(details.tabId);
+    return;
+  }
+  // Ein Player-Frame lädt etwas Neues (anderer Server, anderes Video): seine alten Streams verwerfen.
+  for (const map of [streams, files]) {
+    const list = map.get(details.tabId);
+    if (list) map.set(details.tabId, list.filter((s) => s.frameId !== details.frameId));
+  }
 });
 chrome.tabs.onRemoved.addListener((tabId) => {
   streams.delete(tabId);
@@ -319,10 +326,17 @@ function diag(sender, text) {
   send({ type: "diag", text: `${host}: ${text}` });
 }
 
+// Hat der angeklickte Player eigene Streams/Dateien, nur diese; sonst alle des Tabs.
+function ofFrame(list, frameId) {
+  const own = list.filter((s) => s.frameId === frameId);
+  return own.length ? own : list;
+}
+
 async function sendMedia(message, sender) {
-  const tabStreams = streams.get(sender.tab?.id) ?? [];
+  const frameId = message.frameId ?? sender.frameId ?? 0;
+  const tabStreams = ofFrame(streams.get(sender.tab?.id) ?? [], frameId);
   // Die angeklickte Quelle zuerst, falls der Player sie direkt abspielt (kein blob:).
-  const tabFiles = [...(files.get(sender.tab?.id) ?? [])]
+  const tabFiles = [...ofFrame(files.get(sender.tab?.id) ?? [], frameId)]
     .sort((a, b) => (b.url === message.src) - (a.url === message.src) || b.size - a.size);
   const withCookies = await Promise.all(tabFiles.map(async (f) => ({ ...f, cookies: await cookiesFor(f.url) })));
   if (!tabFiles.length && !tabStreams.length) diag(sender, "Keine Videodatei und kein Stream im Netzverkehr gesehen");
@@ -371,9 +385,15 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
   // Video in einem Unterframe: das Hauptfenster soll das Symbol über dem Frame zeigen.
   if (message?.type === "tunas-frame-video") {
     if (!sender.tab || !sender.frameId) { reply({ shown: false }); return; }
-    chrome.tabs.sendMessage(sender.tab.id, { ...message, type: "tunas-show-frame", frameUrl: sender.url }, { frameId: 0 },
+    const info = { ...message.info, frameId: sender.frameId };
+    chrome.tabs.sendMessage(sender.tab.id, { ...message, info, type: "tunas-show-frame", frameUrl: sender.url }, { frameId: 0 },
       (answer) => reply({ shown: !chrome.runtime.lastError && Boolean(answer?.shown) }));
     return true;
+  }
+  // Getarnte HLS-Liste, erkannt von page.js am Inhalt.
+  if (message?.type === "tunas-stream" && sender.tab && /^https?:/i.test(message.url ?? "")) {
+    addStream(sender.tab.id, sender.frameId, message.url, "hls");
+    return;
   }
   if (message?.type === "tunas-video") {
     sendMedia(message, sender).then((sent) => reply({ ok: sent }));
