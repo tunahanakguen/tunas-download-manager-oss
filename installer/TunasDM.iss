@@ -133,8 +133,9 @@ var
 begin
   if not IsAppRunning() then
     Exit;
+  { Als ursprünglicher Benutzer: Die Pipe der App nimmt nur Aufrufe ohne Administratorrechte an. }
   if FileExists(Exe) then
-    Exec(Exe, '/exit', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    ExecAsOriginalUser(Exe, '/exit', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Waited := 0;
   while IsAppRunning() and (Waited < 15000) do
   begin
