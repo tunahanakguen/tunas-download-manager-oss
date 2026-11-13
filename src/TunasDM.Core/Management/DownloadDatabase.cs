@@ -68,7 +68,14 @@ public sealed class DownloadDatabase
     }
 
     public static string DefaultPath =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TUNAS Download Manager", "tunasdm.db");
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TUNAS Download Manager", FileName);
+
+#if DEBUG
+    // Debug-Build neben der installierten Fassung: nie deren Liste (und WAL-Datei) mitbenutzen.
+    private const string FileName = "tunasdm-debug.db";
+#else
+    private const string FileName = "tunasdm.db";
+#endif
 
     public List<DownloadItem> LoadAll()
     {

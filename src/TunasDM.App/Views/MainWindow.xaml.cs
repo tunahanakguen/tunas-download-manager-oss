@@ -28,10 +28,25 @@ public partial class MainWindow : FluentWindow
         }
     }
 
-    private void OnTreeSelected(object sender, RoutedPropertyChangedEventArgs<object> e)
+    private void OnNavSelected(object sender, SelectionChangedEventArgs e)
     {
-        if (e.NewValue is FilterViewModel filter && filter != ViewModel.SelectedFilter)
+        if (Nav.SelectedItem is FilterViewModel filter && filter != ViewModel.SelectedFilter)
             ViewModel.SelectFilter(filter);
+    }
+
+    /// <summary>Enter im Suchfeld: steht dort ein Link, wird er geladen (wie „Neu“).</summary>
+    private void OnSearchKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter && ViewModel.SearchIsLink)
+        {
+            ViewModel.AddUrlCommand.Execute(null);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Escape)
+        {
+            ViewModel.SearchText = "";
+            e.Handled = true;
+        }
     }
 
     private void OnSelectionChanged(object sender, SelectionChangedEventArgs e) =>

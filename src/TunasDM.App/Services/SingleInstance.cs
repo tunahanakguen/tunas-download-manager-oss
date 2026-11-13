@@ -11,7 +11,12 @@ namespace TunasDM.App.Services;
 /// </summary>
 public sealed class SingleInstance : IDisposable
 {
+#if DEBUG
+    // Debug-Build läuft neben der installierten Fassung (eigene Instanz, Browser bleibt bei der installierten).
+    private static readonly string Id = $"TunasDM.App.Debug.{Process.GetCurrentProcess().SessionId}";
+#else
     private static readonly string Id = $"TunasDM.App.{Process.GetCurrentProcess().SessionId}";
+#endif
     private readonly Mutex _mutex;
     private readonly CancellationTokenSource _stop = new();
 

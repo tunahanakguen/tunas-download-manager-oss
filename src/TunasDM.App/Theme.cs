@@ -51,7 +51,13 @@ public static class Theme
             Set("BorderBrush", 0x1A, 0x00);
             SetColor("Green", Color.FromRgb(0x1E, 0x7B, 0x34));
             SetColor("Danger", Color.FromRgb(0xC4, 0x2B, 0x1C));
+            SetColor("Warning", Color.FromRgb(0x8A, 0x5A, 0x00));
+            SetColor("GreenSoft", Color.FromArgb(0x24, 0x1E, 0x7B, 0x34));
+            SetColor("DangerSoft", Color.FromArgb(0x1F, 0xC4, 0x2B, 0x1C));
+            SetColor("WarningSoft", Color.FromArgb(0x29, 0xC9, 0x8A, 0x00));
         }
+        // Zarte Akzentfläche (aktive Zeile in der Seitenleiste, Tempo-Karte) im Ton des Akzents.
+        SetColor("AccentSoft", Color.FromArgb(IsLight ? (byte)0x1F : (byte)0x33, AccentColor.R, AccentColor.G, AccentColor.B));
     }
 
     /// <summary>Windows-Einstellung „Standard-App-Modus“ (hell/dunkel).</summary>

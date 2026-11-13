@@ -13,7 +13,12 @@ namespace TunasDM.App.Services;
 /// </summary>
 public sealed class BrowserBridge : IDisposable
 {
+#if DEBUG
+    // Nicht die Pipe der installierten Fassung belegen: der Host verbindet sich sonst mit dem Debug-Build.
+    private readonly string _pipeName = BrowserProtocol.PipeName(Process.GetCurrentProcess().SessionId) + ".Debug";
+#else
     private readonly string _pipeName = BrowserProtocol.PipeName(Process.GetCurrentProcess().SessionId);
+#endif
     private readonly CancellationTokenSource _stop = new();
     private readonly List<StreamWriter> _clients = new();
     private readonly object _lock = new();

@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Data;
+using System.Windows.Media;
 using System.Windows.Shell;
 using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -45,6 +46,7 @@ public sealed partial class MainViewModel : ObservableObject
             AddRow(item);
         ItemsView = CollectionViewSource.GetDefaultView(Items);
         ItemsView.Filter = o => o is DownloadItemViewModel row && (SelectedFilter?.Match(row.Item) ?? true) && MatchesSearch(row);
+        ItemsView.GroupDescriptions.Add(new PropertyGroupDescription(nameof(DownloadItemViewModel.Group)));
         ApplySort();
         RebuildFilters();
 
@@ -71,16 +73,28 @@ public sealed partial class MainViewModel : ObservableObject
     public ObservableCollection<DownloadItemViewModel> Items { get; } = new();
     public ICollectionView ItemsView { get; }
 
-    /// <summary>Baum links: Alle / Unfertig / Fertig (je mit Kategorien) und Warteschlange.</summary>
+    /// <summary>Seitenleiste: Zustände, Kategorien und Warteschlangen (nach <see cref="FilterViewModel.Section"/> gruppiert).</summary>
     public ObservableCollection<FilterViewModel> Filters { get; } = new();
 
     [ObservableProperty]
     private string _searchText = "";
 
-    partial void OnSearchTextChanged(string value) => ItemsView.Refresh();
+    partial void OnSearchTextChanged(string value)
+    {
+        OnPropertyChanged(nameof(SearchIsLink));
+        ItemsView.Refresh();
+        UpdateSummary();
+    }
+
+    /// <summary>Im Suchfeld steht ein Link: nicht filtern, Enter lädt ihn.</summary>
+    public bool SearchIsLink => LinkInSearch is not null;
+
+    public string? LinkInSearch =>
+        Uri.TryCreate(SearchText.Trim(), UriKind.Absolute, out var uri) && DownloadSchemes.IsSupported(uri) ? uri.ToString() : null;
 
     private bool MatchesSearch(DownloadItemViewModel row) =>
-        SearchText.Trim() is not { Length: > 0 } search
+        SearchIsLink
+        || SearchText.Trim() is not { Length: > 0 } search
         || row.Name.Contains(search, StringComparison.CurrentCultureIgnoreCase)
         || row.Url.Contains(search, StringComparison.OrdinalIgnoreCase);
 
@@ -152,6 +166,8 @@ public sealed partial class MainViewModel : ObservableObject
     partial void OnSelectedFilterChanged(FilterViewModel? value)
     {
         ItemsView.Refresh();
+        OnPropertyChanged(nameof(HeaderTitle));
+        UpdateSummary();
         StartQueueCommand.NotifyCanExecuteChanged();
     }
 
@@ -167,9 +183,11 @@ public sealed partial class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(SortAscending));
     }
 
+    /// <summary>Erst nach Abschnitt (läuft, heute, gestern …), darin nach der gewählten Spalte.</summary>
     private void ApplySort()
     {
         ItemsView.SortDescriptions.Clear();
+        ItemsView.SortDescriptions.Add(new SortDescription(nameof(DownloadItemViewModel.GroupOrder), ListSortDirection.Ascending));
         ItemsView.SortDescriptions.Add(new SortDescription(_sortProperty, _sortDirection));
     }
 
@@ -177,52 +195,102 @@ public sealed partial class MainViewModel : ObservableObject
     {
         string selected = SelectedFilter?.Path ?? "Alle";
         Filters.Clear();
-        Filters.Add(Branch("Alle", L.T("Alle Downloads"), SymbolRegular.ArrowDownload24, _ => true, expanded: true));
-        Filters.Add(Branch("Unfertig", L.T("Unfertig"), SymbolRegular.Clock24, i => i.Status != DownloadStatus.Completed));
-        Filters.Add(Branch("Fertig", L.T("Fertig"), SymbolRegular.CheckmarkCircle24, i => i.Status == DownloadStatus.Completed));
-        // Jede Warteschlange mit ihren unfertigen Downloads.
-        var queues = _manager.Queues;
-        var queueBranch = new FilterViewModel(L.T("Warteschlangen"), SymbolRegular.TextBulletListLtr24, i => i.Status == DownloadStatus.Queued)
+        Filters.Add(new FilterViewModel(L.T("Alle Downloads"), SymbolRegular.ArrowDownload24, _ => true)
+            { Path = "Alle" });
+        Filters.Add(new FilterViewModel(L.T("Läuft"), SymbolRegular.ArrowCircleDown24, i => i.IsActive)
+            { Path = "Läuft" });
+        Filters.Add(new FilterViewModel(L.T("Unfertig"), SymbolRegular.Clock24, i => i.Status != DownloadStatus.Completed)
+            { Path = "Unfertig" });
+        Filters.Add(new FilterViewModel(L.T("Fertig"), SymbolRegular.CheckmarkCircle24, i => i.Status == DownloadStatus.Completed)
+            { Path = "Fertig" });
+
+        string categories = L.T("Kategorien");
+        foreach (var category in _manager.Settings.Categories)
         {
-            Path = "Warteschlange", IsExpanded = queues.Count > 1,
-        };
+            string name = category.Name;
+            Filters.Add(new FilterViewModel(L.T(name), FilterViewModel.SymbolFor(name), i => i.Category == name)
+            {
+                Path = "Kategorie/" + name, Section = categories, Dot = CategoryColors.Dot(name),
+            });
+        }
+
+        // Jede Warteschlange mit ihren unfertigen Downloads; Sync-Warteschlangen zeigen auch ihre fertigen Dateien.
+        string queuesSection = L.T("Warteschlangen");
+        var queues = _manager.Queues;
         foreach (var queue in queues)
         {
             long id = queue.Id;
-            bool sync = queue.Sync; // Sync-Warteschlangen zeigen auch ihre fertigen Dateien.
-            queueBranch.Children.Add(new FilterViewModel(queue.DisplayName, queue.Sync ? SymbolRegular.ArrowSync24 : queue.Schedule.StartEnabled ? SymbolRegular.CalendarClock24 : SymbolRegular.TextBulletListLtr24,
-                i => i.QueueId == id && (sync || i.Status != DownloadStatus.Completed)) { Path = $"Warteschlange/{id}" });
+            bool sync = queue.Sync;
+            var symbol = queue.Sync ? SymbolRegular.ArrowSync24 : queue.Schedule.StartEnabled ? SymbolRegular.CalendarClock24 : SymbolRegular.TextBulletListLtr24;
+            Filters.Add(new FilterViewModel(queue.DisplayName, symbol, i => i.QueueId == id && (sync || i.Status != DownloadStatus.Completed))
+            {
+                Path = "Warteschlange/" + id, Section = queuesSection,
+            });
         }
-        Filters.Add(queueBranch);
 
         QueueChoices.Clear();
         foreach (var queue in queues)
             QueueChoices.Add(queue);
         _queueSignature = QueueSignature();
 
-        var all = Filters.SelectMany(f => f.SelfAndDescendants()).ToList();
-        SelectFilter(all.FirstOrDefault(f => f.Path == selected) ?? Filters[0]);
+        SelectFilter(Filters.FirstOrDefault(f => f.Path == selected) ?? Filters[0]);
         UpdateCounts();
-    }
-
-    /// <summary>Ein Zustand mit allen Kategorien darunter.</summary>
-    private FilterViewModel Branch(string path, string name, SymbolRegular symbol, Func<DownloadItem, bool> match, bool expanded = false)
-    {
-        var branch = new FilterViewModel(name, symbol, match) { Path = path, IsExpanded = expanded };
-        foreach (var category in _manager.Settings.Categories)
-        {
-            string categoryName = category.Name;
-            branch.Children.Add(new FilterViewModel(L.T(categoryName), FilterViewModel.SymbolFor(categoryName),
-                i => match(i) && i.Category == categoryName) { Path = $"{path}/{categoryName}" });
-        }
-        return branch;
     }
 
     public void SelectFilter(FilterViewModel filter)
     {
-        foreach (var f in Filters.SelectMany(f => f.SelfAndDescendants()))
+        foreach (var f in Filters)
             f.IsSelected = f == filter;
         SelectedFilter = filter;
+    }
+
+    /// <summary>Überschrift über der Liste: der gewählte Eintrag der Seitenleiste.</summary>
+    public string HeaderTitle => SelectedFilter?.Name ?? "";
+
+    /// <summary>„12 Einträge · 3,4 GB“ für das, was die Liste gerade zeigt.</summary>
+    [ObservableProperty]
+    private string _headerSummary = "";
+
+    private void UpdateSummary()
+    {
+        // Im Konstruktor kommen die ersten Zeilen, bevor die Ansicht der Liste steht.
+        if (ItemsView is null)
+            return;
+        var shown = ItemsView.Cast<DownloadItemViewModel>().ToList();
+        long size = shown.Sum(r => Math.Max(0, r.TotalSize));
+        string count = L.F(shown.Count == 1 ? "{0} Eintrag" : "{0} Einträge", shown.Count);
+        HeaderSummary = size > 0 ? $"{count}  ·  {ByteSize.Format(size)}" : count;
+    }
+
+    // Tempo-Karte in der Seitenleiste: Gesamtgeschwindigkeit der letzten 30 Sekunden als Kurve.
+    private const int SpeedSamples = 60;
+    private const double CurveWidth = 180, CurveHeight = 34;
+    private readonly Queue<double> _speeds = new(Enumerable.Repeat(0.0, SpeedSamples));
+
+    [ObservableProperty]
+    private PointCollection _speedCurve = new();
+
+    [ObservableProperty]
+    private PointCollection _speedArea = new();
+
+    /// <summary>Große Zahl der Karte: Tempo oder „Bereit“.</summary>
+    [ObservableProperty]
+    private string _speedCardText = "";
+
+    private void UpdateSpeedCurve(double speed)
+    {
+        _speeds.Dequeue();
+        _speeds.Enqueue(speed);
+        double max = Math.Max(_speeds.Max(), 1);
+        var line = new PointCollection(_speeds.Select((s, i) =>
+            new Point(i * CurveWidth / (SpeedSamples - 1), CurveHeight - 2 - s / max * (CurveHeight - 4))));
+        var area = line.Clone();
+        area.Add(new Point(CurveWidth, CurveHeight));
+        area.Add(new Point(0, CurveHeight));
+        line.Freeze();
+        area.Freeze();
+        SpeedCurve = line;
+        SpeedArea = area;
     }
 
     private void AddRow(DownloadItem item)
@@ -252,9 +320,8 @@ public sealed partial class MainViewModel : ObservableObject
         bool anyStatusChange = false;
         foreach (var row in Items)
         {
-            var before = row.Status;
             row.Refresh();
-            anyStatusChange |= before != row.Status;
+            anyStatusChange |= row.TakeStateChange();
         }
         if (anyStatusChange)
         {
@@ -268,6 +335,8 @@ public sealed partial class MainViewModel : ObservableObject
         long done = active.Sum(r => r.Progress.Downloaded);
 
         SpeedText = active.Count > 0 ? $"{ByteSize.Format(speed)}/s" : "";
+        SpeedCardText = active.Count > 0 ? SpeedText : L.T("Bereit");
+        UpdateSpeedCurve(speed);
         string limit = _manager.Limiter.BytesPerSecond > 0 ? "  ·  " + L.F("Limit {0}/s", ByteSize.Format(_manager.Limiter.BytesPerSecond)) : "";
         StatusText = active.Count switch
         {
@@ -284,8 +353,9 @@ public sealed partial class MainViewModel : ObservableObject
 
     private void UpdateCounts()
     {
-        foreach (var filter in Filters.SelectMany(f => f.SelfAndDescendants()))
+        foreach (var filter in Filters)
             filter.Count = Items.Count(r => filter.Match(r.Item));
+        UpdateSummary();
     }
 
     // Aktionen direkt an der Zeile (erscheinen beim Überfahren).
@@ -336,7 +406,14 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private void AddUrl() => _actions.AddUrl();
+    private void AddUrl()
+    {
+        // Steht ein Link im Suchfeld, gleich mit ihm.
+        string? link = LinkInSearch;
+        if (link is not null)
+            SearchText = "";
+        _actions.AddUrl(link);
+    }
 
     public void AddUrlFromDrop(string url) => _actions.AddUrl(url);
 

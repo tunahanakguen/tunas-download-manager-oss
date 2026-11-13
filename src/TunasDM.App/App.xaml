@@ -27,6 +27,12 @@
             <SolidColorBrush x:Key="OnAccent" Color="#FF000000" />
             <SolidColorBrush x:Key="Green" Color="#FF6CCB5F" />
             <SolidColorBrush x:Key="Danger" Color="#FFFF99A4" />
+            <SolidColorBrush x:Key="Warning" Color="#FFF2C46B" />
+            <!-- Hinterlegung der Status-Pillen -->
+            <SolidColorBrush x:Key="GreenSoft" Color="#296CCB5F" />
+            <SolidColorBrush x:Key="DangerSoft" Color="#2EFF6B7A" />
+            <SolidColorBrush x:Key="WarningSoft" Color="#2EF2B33D" />
+            <SolidColorBrush x:Key="AccentSoft" Color="#335AA6FF" />
 
             <local:BoolToVisibilityConverter x:Key="BoolToVisibility" />
             <local:BoolToVisibilityConverter x:Key="InverseBoolToVisibility" Invert="True" />

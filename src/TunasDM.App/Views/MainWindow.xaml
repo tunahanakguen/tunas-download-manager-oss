@@ -10,6 +10,7 @@
         Width="1240" Height="780" MinWidth="960" MinHeight="560"
         WindowStartupLocation="CenterScreen"
         ExtendsContentIntoTitleBar="True" WindowBackdropType="Mica" WindowCornerPreference="Round"
+        FontFamily="Segoe UI Variable Text, Segoe UI"
         AllowDrop="True" DragOver="OnDragOver" Drop="OnDrop">
 
     <Window.TaskbarItemInfo>
@@ -21,12 +22,88 @@
         <KeyBinding Key="Delete" Command="{Binding DeleteCommand}" />
     </Window.InputBindings>
 
+    <Window.Resources>
+        <!-- Seitenleiste nach Abschnitten (ohne Überschrift, Kategorien, Warteschlangen) -->
+        <CollectionViewSource x:Key="FilterGroups" Source="{Binding Filters}">
+            <CollectionViewSource.GroupDescriptions>
+                <PropertyGroupDescription PropertyName="Section" />
+            </CollectionViewSource.GroupDescriptions>
+        </CollectionViewSource>
+
+        <!-- Schlanke Symbolknöpfe der Kopfzeile -->
+        <Style x:Key="BarButton" TargetType="{x:Type ui:Button}" BasedOn="{StaticResource {x:Type ui:Button}}">
+            <Setter Property="AutomationProperties.Name" Value="{Binding ToolTip, RelativeSource={RelativeSource Self}}" />
+            <Setter Property="Appearance" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Width" Value="38" />
+            <Setter Property="Height" Value="36" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Margin" Value="1,0" />
+            <Setter Property="ToolTipService.InitialShowDelay" Value="300" />
+            <Style.Triggers>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Background" Value="Transparent" />
+                    <Setter Property="Opacity" Value="0.32" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- Einträge der Seitenleiste: flache Zeilen, die gewählte mit Akzentfläche -->
+        <Style x:Key="NavItem" TargetType="{x:Type ListBoxItem}">
+            <Setter Property="IsSelected" Value="{Binding IsSelected, Mode=TwoWay}" />
+            <Setter Property="Margin" Value="0,1,8,1" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type ListBoxItem}">
+                        <Border x:Name="Bg" Background="Transparent" CornerRadius="6" Padding="10,7">
+                            <ContentPresenter />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="{StaticResource HoverBackground}" />
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="{StaticResource AccentSoft}" />
+                                <Setter Property="TextElement.Foreground" Value="{StaticResource Accent}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Fortschrittsbalken: runde Spur, Füllung im Akzent (in Zeilen über Foreground umgefärbt) -->
+        <Style x:Key="RoundBar" TargetType="{x:Type ProgressBar}">
+            <Setter Property="Height" Value="6" />
+            <Setter Property="Foreground" Value="{StaticResource Accent}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type ProgressBar}">
+                        <Grid>
+                            <Border x:Name="PART_Track" CornerRadius="3" Background="{StaticResource PanelAlt}" />
+                            <Border x:Name="PART_Indicator" CornerRadius="3" Background="{TemplateBinding Foreground}" HorizontalAlignment="Left" />
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Status-Pille rechts in der Zeile -->
+        <Style x:Key="Pill" TargetType="{x:Type Border}">
+            <Setter Property="CornerRadius" Value="11" />
+            <Setter Property="Padding" Value="10,3" />
+            <Setter Property="HorizontalAlignment" Value="Left" />
+            <Setter Property="Background" Value="{StaticResource PanelAlt}" />
+        </Style>
+    </Window.Resources>
+
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
-            <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
@@ -37,102 +114,162 @@
             </ui:TitleBar.Icon>
         </ui:TitleBar>
 
-        <!-- Werkzeugleiste, plus Suche und Gesamtgeschwindigkeit -->
-        <Border Grid.Row="1" Style="{StaticResource CardBorder}" Margin="12,0,12,10" Padding="6">
-            <DockPanel LastChildFill="False">
-                <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
-                    <ui:Button Appearance="Primary" Command="{Binding AddUrlCommand}" Padding="14,6" MinWidth="80" Margin="0,0,8,0"
-                               ToolTip="{l:T 'Neuen Download hinzufügen (Strg+N)'}" AutomationProperties.Name="Neuen Download hinzufügen">
-                        <StackPanel>
-                            <ui:SymbolIcon Symbol="Add24" FontSize="20" HorizontalAlignment="Center" />
-                            <TextBlock Text="{l:T 'Neu'}" Style="{StaticResource ToolLabel}" />
-                        </StackPanel>
-                    </ui:Button>
-                    <ui:Button Style="{StaticResource ToolButton}" Command="{Binding ResumeCommand}" ToolTip="{l:T 'Ausgewählte Downloads starten oder fortsetzen'}">
-                        <StackPanel><ui:SymbolIcon Symbol="Play24" FontSize="20" HorizontalAlignment="Center" /><TextBlock Text="{l:T 'Fortsetzen'}" Style="{StaticResource ToolLabel}" /></StackPanel>
-                    </ui:Button>
-                    <ui:Button Style="{StaticResource ToolButton}" Command="{Binding PauseCommand}" ToolTip="{l:T 'Ausgewählte Downloads pausieren'}">
-                        <StackPanel><ui:SymbolIcon Symbol="Pause24" FontSize="20" HorizontalAlignment="Center" /><TextBlock Text="{l:T 'Pausieren'}" Style="{StaticResource ToolLabel}" /></StackPanel>
-                    </ui:Button>
-                    <ui:Button Style="{StaticResource ToolButton}" Command="{Binding PauseAllCommand}" ToolTip="{l:T 'Alle Downloads anhalten und die Warteschlange stoppen'}">
-                        <StackPanel><ui:SymbolIcon Symbol="Stop24" FontSize="20" HorizontalAlignment="Center" /><TextBlock Text="{l:T 'Alle stoppen'}" Style="{StaticResource ToolLabel}" /></StackPanel>
-                    </ui:Button>
-                    <ui:Button Style="{StaticResource ToolButton}" Command="{Binding DeleteCommand}" ToolTip="{l:T 'Aus der Liste entfernen (Entf)'}">
-                        <StackPanel><ui:SymbolIcon Symbol="Delete24" FontSize="20" HorizontalAlignment="Center" /><TextBlock Text="{l:T 'Entfernen'}" Style="{StaticResource ToolLabel}" /></StackPanel>
-                    </ui:Button>
-                    <Border Width="1" Background="{StaticResource BorderBrush}" Margin="6,8" />
-                    <ui:Button Style="{StaticResource ToolButton}" Command="{Binding StartQueueCommand}" ToolTip="{l:T 'Gewählte Warteschlange starten (sonst die Hauptwarteschlange)'}">
-                        <StackPanel><ui:SymbolIcon Symbol="TextBulletListLtr24" FontSize="20" HorizontalAlignment="Center" /><TextBlock Text="{l:T 'Queue starten'}" Style="{StaticResource ToolLabel}" /></StackPanel>
-                    </ui:Button>
-                    <ui:Button Style="{StaticResource ToolButton}" Command="{Binding StopQueueCommand}" ToolTip="{l:T 'Alle Warteschlangen anhalten'}">
-                        <StackPanel><ui:SymbolIcon Symbol="RecordStop24" FontSize="20" HorizontalAlignment="Center" /><TextBlock Text="{l:T 'Queue stoppen'}" Style="{StaticResource ToolLabel}" /></StackPanel>
-                    </ui:Button>
-                    <ui:Button Style="{StaticResource ToolButton}" Command="{Binding ShowSchedulerCommand}" ToolTip="{l:T 'Warteschlangen und Zeitplan'}">
-                        <StackPanel><ui:SymbolIcon Symbol="CalendarClock24" FontSize="20" HorizontalAlignment="Center" /><TextBlock Text="{l:T 'Zeitplaner'}" Style="{StaticResource ToolLabel}" /></StackPanel>
-                    </ui:Button>
-                    <ui:Button Style="{StaticResource ToolButton}" Command="{Binding ShowGrabberCommand}" ToolTip="{l:T 'Site-Grabber: eine Website nach Dateien durchsuchen'}">
-                        <StackPanel><ui:SymbolIcon Symbol="GlobeSearch24" FontSize="20" HorizontalAlignment="Center" /><TextBlock Text="{l:T 'Grabber'}" Style="{StaticResource ToolLabel}" /></StackPanel>
-                    </ui:Button>
-                    <ui:Button Style="{StaticResource ToolButton}" Click="OnListMenu" ToolTip="{l:T 'Link-Listen importieren oder die Download-Liste exportieren (IDM .ef2 oder Text)'}">
-                        <StackPanel><ui:SymbolIcon Symbol="ArrowSwap24" FontSize="20" HorizontalAlignment="Center" /><TextBlock Text="{l:T 'Liste'}" Style="{StaticResource ToolLabel}" /></StackPanel>
-                        <ui:Button.ContextMenu>
-                            <ContextMenu>
-                                <MenuItem Header="{l:T 'Importieren …'}" Command="{Binding ImportListCommand}" Icon="{ui:SymbolIcon ArrowImport24}" />
-                                <MenuItem Header="{l:T 'Exportieren …'}" Command="{Binding ExportListCommand}" Icon="{ui:SymbolIcon ArrowExportLtr24}" />
-                            </ContextMenu>
-                        </ui:Button.ContextMenu>
-                    </ui:Button>
-                    <Border Width="1" Background="{StaticResource BorderBrush}" Margin="6,8" />
-                    <ui:Button Style="{StaticResource ToolButton}" Command="{Binding OptionsCommand}" ToolTip="{l:T 'Einstellungen'}">
-                        <StackPanel><ui:SymbolIcon Symbol="Settings24" FontSize="20" HorizontalAlignment="Center" /><TextBlock Text="{l:T 'Optionen'}" Style="{StaticResource ToolLabel}" /></StackPanel>
-                    </ui:Button>
-                </StackPanel>
-
-                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,6,0">
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,16,0"
-                                Visibility="{Binding SpeedText, Converter={StaticResource NullToVisibility}}">
-                        <ui:SymbolIcon Symbol="TopSpeed24" FontSize="18" Foreground="{StaticResource TextSecondary}" Margin="0,0,6,0" />
-                        <TextBlock Text="{Binding SpeedText}" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" />
-                    </StackPanel>
-                    <ui:TextBox x:Name="SearchBox" Width="260" PlaceholderText="{l:T 'Downloads durchsuchen (Strg+F)'}" ClearButtonEnabled="True"
-                                Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}">
-                        <ui:TextBox.Icon>
-                            <ui:SymbolIcon Symbol="Search24" />
-                        </ui:TextBox.Icon>
-                    </ui:TextBox>
-                </StackPanel>
-            </DockPanel>
-        </Border>
-
-        <!-- Baum links, Liste rechts -->
-        <Grid Grid.Row="2" Margin="12,0,12,10">
+        <!-- Kopfzeile: Link-/Suchfeld, „Neu“ und schlanke Symbolleiste -->
+        <Grid Grid.Row="1" Margin="16,0,16,12">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="230" />
-                <ColumnDefinition Width="10" />
+                <ColumnDefinition Width="*" MaxWidth="620" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" MinWidth="12" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <Grid>
+                <ui:TextBox x:Name="SearchBox" Height="38" VerticalContentAlignment="Center" ClearButtonEnabled="True"
+                            PlaceholderText="{l:T 'Link einfügen oder suchen (Strg+F)'}"
+                            Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" KeyDown="OnSearchKeyDown"
+                            AutomationProperties.Name="{l:T 'Link einfügen oder suchen (Strg+F)'}">
+                    <ui:TextBox.Icon>
+                        <ui:SymbolIcon Symbol="Search24" />
+                    </ui:TextBox.Icon>
+                </ui:TextBox>
+                <!-- Ein Link im Feld: Hinweis statt Filter -->
+                <Border HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,40,0" Padding="8,2" CornerRadius="10"
+                        Background="{StaticResource AccentSoft}" IsHitTestVisible="False"
+                        Visibility="{Binding SearchIsLink, Converter={StaticResource BoolToVisibility}}">
+                    <TextBlock Text="{l:T 'Enter lädt den Link'}" FontSize="11.5" Foreground="{StaticResource Accent}" />
+                </Border>
+            </Grid>
+
+            <ui:Button Grid.Column="1" Appearance="Primary" Command="{Binding AddUrlCommand}" Height="38" Padding="16,0" Margin="10,0,0,0"
+                       ToolTip="{l:T 'Neuen Download hinzufügen (Strg+N)'}" AutomationProperties.Name="Neuen Download hinzufügen">
+                <StackPanel Orientation="Horizontal">
+                    <ui:SymbolIcon Symbol="Add24" FontSize="18" Margin="0,0,8,0" />
+                    <TextBlock Text="{l:T 'Neu'}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                </StackPanel>
+            </ui:Button>
+
+            <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
+                <ui:Button Style="{StaticResource BarButton}" Command="{Binding ResumeCommand}" ToolTip="{l:T 'Ausgewählte Downloads starten oder fortsetzen'}">
+                    <ui:SymbolIcon Symbol="Play24" FontSize="18" />
+                </ui:Button>
+                <ui:Button Style="{StaticResource BarButton}" Command="{Binding PauseCommand}" ToolTip="{l:T 'Ausgewählte Downloads pausieren'}">
+                    <ui:SymbolIcon Symbol="Pause24" FontSize="18" />
+                </ui:Button>
+                <ui:Button Style="{StaticResource BarButton}" Command="{Binding PauseAllCommand}" ToolTip="{l:T 'Alle Downloads anhalten und die Warteschlange stoppen'}">
+                    <ui:SymbolIcon Symbol="Stop24" FontSize="18" />
+                </ui:Button>
+                <ui:Button Style="{StaticResource BarButton}" Command="{Binding DeleteCommand}" ToolTip="{l:T 'Aus der Liste entfernen (Entf)'}">
+                    <ui:SymbolIcon Symbol="Delete24" FontSize="18" />
+                </ui:Button>
+                <Border Width="1" Background="{StaticResource BorderBrush}" Margin="8,8" />
+                <ui:Button Style="{StaticResource BarButton}" Command="{Binding StartQueueCommand}" ToolTip="{l:T 'Gewählte Warteschlange starten (sonst die Hauptwarteschlange)'}">
+                    <ui:SymbolIcon Symbol="TextBulletListLtr24" FontSize="18" />
+                </ui:Button>
+                <ui:Button Style="{StaticResource BarButton}" Command="{Binding StopQueueCommand}" ToolTip="{l:T 'Alle Warteschlangen anhalten'}">
+                    <ui:SymbolIcon Symbol="RecordStop24" FontSize="18" />
+                </ui:Button>
+                <ui:Button Style="{StaticResource BarButton}" Command="{Binding ShowSchedulerCommand}" ToolTip="{l:T 'Warteschlangen und Zeitplan'}">
+                    <ui:SymbolIcon Symbol="CalendarClock24" FontSize="18" />
+                </ui:Button>
+                <ui:Button Style="{StaticResource BarButton}" Command="{Binding ShowGrabberCommand}" ToolTip="{l:T 'Site-Grabber: eine Website nach Dateien durchsuchen'}">
+                    <ui:SymbolIcon Symbol="GlobeSearch24" FontSize="18" />
+                </ui:Button>
+                <ui:Button Style="{StaticResource BarButton}" Click="OnListMenu" ToolTip="{l:T 'Link-Listen importieren oder die Download-Liste exportieren (IDM .ef2 oder Text)'}">
+                    <ui:SymbolIcon Symbol="ArrowSwap24" FontSize="18" />
+                    <ui:Button.ContextMenu>
+                        <ContextMenu>
+                            <MenuItem Header="{l:T 'Importieren …'}" Command="{Binding ImportListCommand}" Icon="{ui:SymbolIcon ArrowImport24}" />
+                            <MenuItem Header="{l:T 'Exportieren …'}" Command="{Binding ExportListCommand}" Icon="{ui:SymbolIcon ArrowExportLtr24}" />
+                        </ContextMenu>
+                    </ui:Button.ContextMenu>
+                </ui:Button>
+                <Border Width="1" Background="{StaticResource BorderBrush}" Margin="8,8" />
+                <ui:Button Style="{StaticResource BarButton}" Command="{Binding OptionsCommand}" ToolTip="{l:T 'Einstellungen'}">
+                    <ui:SymbolIcon Symbol="Settings24" FontSize="18" />
+                </ui:Button>
+            </StackPanel>
+        </Grid>
+
+        <!-- Seitenleiste links, Liste rechts -->
+        <Grid Grid.Row="2" Margin="16,0,16,12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="220" />
+                <ColumnDefinition Width="12" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
 
-            <Border Grid.Column="0" Style="{StaticResource CardBorder}" Padding="4,6">
-                <TreeView x:Name="Tree" ItemsSource="{Binding Filters}" Background="Transparent" BorderThickness="0"
-                          SelectedItemChanged="OnTreeSelected">
-                    <TreeView.ItemContainerStyle>
-                        <Style TargetType="{x:Type TreeViewItem}" BasedOn="{StaticResource DefaultTreeViewItemStyle}">
-                            <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
-                            <Setter Property="IsSelected" Value="{Binding IsSelected, Mode=TwoWay}" />
-                        </Style>
-                    </TreeView.ItemContainerStyle>
-                    <TreeView.ItemTemplate>
-                        <HierarchicalDataTemplate DataType="{x:Type vm:FilterViewModel}" ItemsSource="{Binding Children}">
-                            <DockPanel MinWidth="150">
-                                <TextBlock DockPanel.Dock="Right" Text="{Binding Count}" Foreground="{StaticResource TextMuted}" FontSize="12"
-                                           VerticalAlignment="Center" Margin="10,0,4,0" />
-                                <ui:SymbolIcon Symbol="{Binding Symbol}" FontSize="16" Margin="0,0,10,0" Foreground="{StaticResource TextSecondary}" />
+            <DockPanel Grid.Column="0">
+                <!-- Tempo-Karte: Gesamtgeschwindigkeit mit Verlauf der letzten 30 Sekunden -->
+                <Border DockPanel.Dock="Bottom" Style="{StaticResource CardBorder}" Padding="14,12" Margin="0,10,0,0">
+                    <StackPanel>
+                        <DockPanel>
+                            <Ellipse DockPanel.Dock="Right" Width="8" Height="8" VerticalAlignment="Center"
+                                     ToolTip="{Binding QueueStatusText}">
+                                <Ellipse.Style>
+                                    <Style TargetType="Ellipse">
+                                        <Setter Property="Fill" Value="{StaticResource TextMuted}" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding QueueRunning}" Value="True">
+                                                <Setter Property="Fill" Value="{StaticResource Green}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Ellipse.Style>
+                            </Ellipse>
+                            <TextBlock Text="{l:T 'Gesamt'}" FontSize="12" Foreground="{StaticResource TextMuted}" />
+                        </DockPanel>
+                        <TextBlock Text="{Binding SpeedCardText}" FontSize="20" FontWeight="SemiBold" Margin="0,2,0,6"
+                                   FontFamily="Segoe UI Variable Display, Segoe UI" />
+                        <Grid Height="34" Width="180" HorizontalAlignment="Left" ClipToBounds="True">
+                            <Polygon Points="{Binding SpeedArea}" Fill="{StaticResource AccentSoft}" />
+                            <Polyline Points="{Binding SpeedCurve}" Stroke="{StaticResource Accent}" StrokeThickness="1.6"
+                                      StrokeLineJoin="Round" />
+                        </Grid>
+                        <TextBlock Text="{Binding StatusText}" FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,8,0,0"
+                                   TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="{Binding QueueStatusText}" FontSize="12" Foreground="{StaticResource TextMuted}" Margin="0,2,0,0"
+                                   TextTrimming="CharacterEllipsis" ToolTip="{Binding QueueStatusText}" />
+                    </StackPanel>
+                </Border>
+
+                <ListBox x:Name="Nav" ItemsSource="{Binding Source={StaticResource FilterGroups}}" ItemContainerStyle="{StaticResource NavItem}"
+                         Background="Transparent" BorderThickness="0" Padding="0" SelectionMode="Single"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectionChanged="OnNavSelected">
+                    <ListBox.GroupStyle>
+                        <GroupStyle>
+                            <GroupStyle.HeaderTemplate>
+                                <DataTemplate>
+                                    <TextBlock x:Name="Header" Text="{Binding Name}" FontSize="12" Foreground="{StaticResource TextMuted}" Margin="10,16,0,4" />
+                                    <DataTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding Name}" Value="">
+                                            <Setter TargetName="Header" Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                    </DataTemplate.Triggers>
+                                </DataTemplate>
+                            </GroupStyle.HeaderTemplate>
+                        </GroupStyle>
+                    </ListBox.GroupStyle>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate DataType="{x:Type vm:FilterViewModel}">
+                            <DockPanel>
+                                <TextBlock DockPanel.Dock="Right" Text="{Binding Count}" FontSize="12" Foreground="{StaticResource TextMuted}"
+                                           VerticalAlignment="Center" Margin="8,0,0,0" />
+                                <Grid Width="18" Margin="0,0,10,0">
+                                    <ui:SymbolIcon x:Name="Icon" Symbol="{Binding Symbol}" FontSize="16" />
+                                    <Ellipse x:Name="Dot" Width="9" Height="9" Fill="{Binding Dot}" Visibility="Collapsed" />
+                                </Grid>
                                 <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                             </DockPanel>
-                        </HierarchicalDataTemplate>
-                    </TreeView.ItemTemplate>
-                </TreeView>
-            </Border>
+                            <DataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding HasDot}" Value="True">
+                                    <Setter TargetName="Icon" Property="Visibility" Value="Collapsed" />
+                                    <Setter TargetName="Dot" Property="Visibility" Value="Visible" />
+                                </DataTrigger>
+                            </DataTemplate.Triggers>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </DockPanel>
 
             <Border Grid.Column="2" Style="{StaticResource CardBorder}" ClipToBounds="True">
                 <Grid>
@@ -141,31 +278,42 @@
                         <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
 
-                    <!-- Spaltenköpfe: Klick sortiert -->
-                    <Grid Grid.Row="0" Margin="14,6,14,2" TextElement.Foreground="{StaticResource TextMuted}">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="44" />
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="210" />
-                            <ColumnDefinition Width="120" />
-                        </Grid.ColumnDefinitions>
-                        <ui:Button Grid.Column="1" Appearance="Transparent" BorderThickness="0" Padding="4,2" Content="{l:T 'Name'}"
-                                   Command="{Binding SortByCommand}" CommandParameter="Name" FontSize="12" />
-                        <ui:Button Grid.Column="2" Appearance="Transparent" BorderThickness="0" Padding="4,2" Content="{l:T 'Fortschritt'}"
-                                   Command="{Binding SortByCommand}" CommandParameter="Status" FontSize="12" />
-                        <!-- Weitere Sortierungen, die keine eigene Spalte haben -->
-                        <StackPanel Grid.Column="3" Orientation="Horizontal" HorizontalAlignment="Right">
-                            <ui:Button Appearance="Transparent" BorderThickness="0" Padding="4,2" Content="{l:T 'Größe'}" ToolTip="{l:T 'Nach Größe sortieren'}"
-                                       Command="{Binding SortByCommand}" CommandParameter="TotalSize" FontSize="12" />
-                            <ui:Button Appearance="Transparent" BorderThickness="0" Padding="4,2" Content="{l:T 'Datum'}" ToolTip="{l:T 'Nach Datum sortieren'}"
-                                       Command="{Binding SortByCommand}" CommandParameter="AddedAt" FontSize="12" />
+                    <!-- Überschrift mit Zusammenfassung; rechts sortieren -->
+                    <DockPanel Grid.Row="0" Margin="20,16,14,4">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="{l:T 'Sortieren:'}" FontSize="12" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" Margin="0,0,2,0" />
+                            <ui:Button Appearance="Transparent" BorderThickness="0" Padding="6,2" Content="{l:T 'Datum'}" FontSize="12"
+                                       Command="{Binding SortByCommand}" CommandParameter="AddedAt" ToolTip="{l:T 'Nach Datum sortieren'}" />
+                            <ui:Button Appearance="Transparent" BorderThickness="0" Padding="6,2" Content="{l:T 'Name'}" FontSize="12"
+                                       Command="{Binding SortByCommand}" CommandParameter="Name" />
+                            <ui:Button Appearance="Transparent" BorderThickness="0" Padding="6,2" Content="{l:T 'Größe'}" FontSize="12"
+                                       Command="{Binding SortByCommand}" CommandParameter="TotalSize" ToolTip="{l:T 'Nach Größe sortieren'}" />
+                            <ui:Button Appearance="Transparent" BorderThickness="0" Padding="6,2" Content="{l:T 'Fortschritt'}" FontSize="12"
+                                       Command="{Binding SortByCommand}" CommandParameter="Status" />
                         </StackPanel>
-                    </Grid>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="{Binding HeaderTitle}" FontSize="20" FontWeight="SemiBold" FontFamily="Segoe UI Variable Display, Segoe UI" />
+                            <TextBlock Text="{Binding HeaderSummary}" FontSize="12.5" Foreground="{StaticResource TextMuted}" VerticalAlignment="Bottom" Margin="12,0,0,4" />
+                        </StackPanel>
+                    </DockPanel>
 
                     <ui:ListView x:Name="List" Grid.Row="1" ItemsSource="{Binding ItemsView}" SelectedItem="{Binding SelectedItem}" SelectionMode="Extended"
-                              Background="Transparent" BorderThickness="0" Padding="6,0,6,6"
+                              Background="Transparent" BorderThickness="0" Padding="8,0,8,8"
+                              VirtualizingPanel.IsVirtualizingWhenGrouping="True" VirtualizingPanel.ScrollUnit="Pixel"
                               ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                               SelectionChanged="OnSelectionChanged" MouseDoubleClick="OnDoubleClick">
+                        <ui:ListView.GroupStyle>
+                            <GroupStyle>
+                                <GroupStyle.HeaderTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Orientation="Horizontal" Margin="12,14,0,4">
+                                            <TextBlock Text="{Binding Name}" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource TextSecondary}" />
+                                            <TextBlock Text="{Binding ItemCount}" FontSize="12" Foreground="{StaticResource TextMuted}" Margin="8,0,0,0" />
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </GroupStyle.HeaderTemplate>
+                            </GroupStyle>
+                        </ui:ListView.GroupStyle>
                         <ui:ListView.ContextMenu>
                             <ContextMenu x:Name="RowMenu">
                                 <MenuItem Header="{l:T 'Öffnen'}" Command="{Binding OpenFileCommand}" Icon="{ui:SymbolIcon Open24}" />
@@ -195,7 +343,7 @@
                         <ui:ListView.ItemContainerStyle>
                             <Style TargetType="{x:Type ui:ListViewItem}" BasedOn="{StaticResource {x:Type ui:ListViewItem}}">
                                 <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-                                <Setter Property="Padding" Value="8,8" />
+                                <Setter Property="Padding" Value="10,8" />
                                 <Setter Property="Margin" Value="0,1" />
                             </Style>
                         </ui:ListView.ItemContainerStyle>
@@ -203,30 +351,36 @@
                             <DataTemplate DataType="{x:Type vm:DownloadItemViewModel}">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="44" />
+                                        <ColumnDefinition Width="50" />
                                         <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="210" />
-                                        <ColumnDefinition Width="120" />
+                                        <ColumnDefinition Width="220" />
+                                        <ColumnDefinition Width="110" />
                                     </Grid.ColumnDefinitions>
 
-                                    <Border Width="34" Height="34" CornerRadius="8" Background="{StaticResource PanelAlt}" HorizontalAlignment="Left">
-                                        <ui:SymbolIcon Symbol="{Binding Symbol}" FontSize="18" />
+                                    <!-- Farbige Kachel je Dateityp -->
+                                    <Border Width="38" Height="38" CornerRadius="10" Background="{Binding TileBrush}" HorizontalAlignment="Left">
+                                        <ui:SymbolIcon Symbol="{Binding Symbol}" FontSize="19" Foreground="{Binding SymbolBrush}" />
                                     </Border>
 
                                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
                                         <TextBlock Text="{Binding Name}" FontSize="14" TextTrimming="CharacterEllipsis" ToolTip="{Binding Url}" />
                                         <TextBlock x:Name="Sub" Text="{Binding SubText}" FontSize="12" Foreground="{StaticResource TextMuted}"
-                                                   Margin="0,2,0,0" TextTrimming="CharacterEllipsis" />
+                                                   Margin="0,3,0,0" TextTrimming="CharacterEllipsis" />
                                     </StackPanel>
 
+                                    <!-- Lädt: Balken mit Prozent und Tempo; sonst eine Pille mit dem Zustand -->
                                     <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="0,0,16,0">
-                                        <ProgressBar x:Name="Bar" Height="4" Maximum="100" Value="{Binding Percent, Mode=OneWay}"
-                                                     Visibility="{Binding ShowsBar, Converter={StaticResource BoolToVisibility}}" />
-                                        <StackPanel Orientation="Horizontal" Margin="0,5,0,0">
-                                            <ui:SymbolIcon x:Name="DoneIcon" Symbol="CheckmarkCircle24" FontSize="14" Foreground="{StaticResource Green}"
-                                                           Margin="0,0,6,0" Visibility="Collapsed" />
-                                            <TextBlock x:Name="ProgressLabel" Text="{Binding ProgressText}" FontSize="12" Foreground="{StaticResource TextSecondary}" />
+                                        <StackPanel x:Name="BarPanel" Visibility="{Binding ShowsBar, Converter={StaticResource BoolToVisibility}}">
+                                            <ProgressBar x:Name="Bar" Style="{StaticResource RoundBar}" Maximum="100" Value="{Binding Percent, Mode=OneWay}" />
+                                            <TextBlock Text="{Binding ProgressText}" FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,6,0,0" />
                                         </StackPanel>
+                                        <Border x:Name="Pill" Style="{StaticResource Pill}"
+                                                Visibility="{Binding ShowsBar, Converter={StaticResource InverseBoolToVisibility}}">
+                                            <StackPanel Orientation="Horizontal">
+                                                <ui:SymbolIcon x:Name="PillIcon" Symbol="Clock24" FontSize="13" Margin="0,0,5,0" Foreground="{StaticResource TextSecondary}" />
+                                                <TextBlock x:Name="PillText" Text="{Binding StatusText}" FontSize="12" Foreground="{StaticResource TextSecondary}" />
+                                            </StackPanel>
+                                        </Border>
                                     </StackPanel>
 
                                     <!-- Aktionen beim Überfahren oder bei Auswahl -->
@@ -261,13 +415,26 @@
                                     </DataTrigger>
                                     <DataTrigger Binding="{Binding Status}" Value="{x:Static core:DownloadStatus.Completed}">
                                         <Setter TargetName="ToggleIcon" Property="Symbol" Value="Open24" />
-                                        <Setter TargetName="ToggleButton" Property="ToolTip" Value="Öffnen" />
-                                        <Setter TargetName="DoneIcon" Property="Visibility" Value="Visible" />
-                                        <Setter TargetName="ProgressLabel" Property="Foreground" Value="{StaticResource Green}" />
+                                        <Setter TargetName="ToggleButton" Property="ToolTip" Value="{l:T 'Öffnen'}" />
+                                        <Setter TargetName="Pill" Property="Background" Value="{StaticResource GreenSoft}" />
+                                        <Setter TargetName="PillIcon" Property="Symbol" Value="CheckmarkCircle24" />
+                                        <Setter TargetName="PillIcon" Property="Foreground" Value="{StaticResource Green}" />
+                                        <Setter TargetName="PillText" Property="Foreground" Value="{StaticResource Green}" />
                                     </DataTrigger>
                                     <DataTrigger Binding="{Binding Status}" Value="{x:Static core:DownloadStatus.Error}">
-                                        <Setter TargetName="ProgressLabel" Property="Foreground" Value="{StaticResource Danger}" />
+                                        <Setter TargetName="Pill" Property="Background" Value="{StaticResource DangerSoft}" />
+                                        <Setter TargetName="PillIcon" Property="Symbol" Value="ErrorCircle24" />
+                                        <Setter TargetName="PillIcon" Property="Foreground" Value="{StaticResource Danger}" />
+                                        <Setter TargetName="PillText" Property="Foreground" Value="{StaticResource Danger}" />
                                         <Setter TargetName="Sub" Property="Foreground" Value="{StaticResource Danger}" />
+                                        <Setter TargetName="Bar" Property="Foreground" Value="{StaticResource Danger}" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding Status}" Value="{x:Static core:DownloadStatus.Paused}">
+                                        <Setter TargetName="Pill" Property="Background" Value="{StaticResource WarningSoft}" />
+                                        <Setter TargetName="PillIcon" Property="Symbol" Value="Pause24" />
+                                        <Setter TargetName="PillIcon" Property="Foreground" Value="{StaticResource Warning}" />
+                                        <Setter TargetName="PillText" Property="Foreground" Value="{StaticResource Warning}" />
+                                        <Setter TargetName="Bar" Property="Foreground" Value="{StaticResource Warning}" />
                                     </DataTrigger>
                                 </DataTemplate.Triggers>
                             </DataTemplate>
@@ -277,8 +444,9 @@
                     <!-- Leere Liste -->
                     <StackPanel Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"
                                 Visibility="{Binding HasItems, Converter={StaticResource InverseBoolToVisibility}}">
-                        <ui:SymbolIcon Symbol="ArrowDownload24" FontSize="44" HorizontalAlignment="Center" Foreground="{StaticResource TextMuted}" />
-                        <TextBlock Text="{l:T 'Noch keine Downloads'}" FontSize="18" HorizontalAlignment="Center" Margin="0,14,0,6" />
+                        <Image Source="/Resources/TunasLogo.png" Width="72" Height="72" Opacity="0.85" />
+                        <TextBlock Text="{l:T 'Noch keine Downloads'}" FontSize="20" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,16,0,6"
+                                   FontFamily="Segoe UI Variable Display, Segoe UI" />
                         <TextBlock Text="{l:T 'Auf „Neu“ klicken, einen Link hierher ziehen oder im Browser „Mit TUNAS laden“ wählen.'}"
                                    Foreground="{StaticResource TextSecondary}" HorizontalAlignment="Center" />
                     </StackPanel>
@@ -287,37 +455,22 @@
         </Grid>
 
         <!-- Details zur Auswahl -->
-        <Border Grid.Row="3" Style="{StaticResource CardBorder}" Margin="12,0,12,10" Padding="16,12"
+        <Border Grid.Row="3" Style="{StaticResource CardBorder}" Margin="16,0,16,14" Padding="16,12"
                 Visibility="{Binding SelectedItem, Converter={StaticResource NullToVisibility}}">
-            <StackPanel DataContext="{Binding SelectedItem}">
-                <DockPanel>
-                    <TextBlock DockPanel.Dock="Right" Text="{Binding StatusText}" Foreground="{StaticResource TextSecondary}" />
-                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                </DockPanel>
-                <controls:SegmentBar Height="10" Margin="0,10,0,10" Progress="{Binding Progress}" />
-                <TextBlock Text="{Binding DetailText}" Foreground="{StaticResource TextSecondary}" FontSize="12" TextTrimming="CharacterEllipsis" />
-                <TextBlock Text="{Binding Location}" Foreground="{StaticResource TextMuted}" FontSize="12" Margin="0,2,0,0" TextTrimming="CharacterEllipsis" />
-            </StackPanel>
+            <DockPanel DataContext="{Binding SelectedItem}">
+                <Border DockPanel.Dock="Left" Width="44" Height="44" CornerRadius="11" Background="{Binding TileBrush}" Margin="0,0,14,0" VerticalAlignment="Top">
+                    <ui:SymbolIcon Symbol="{Binding Symbol}" FontSize="22" Foreground="{Binding SymbolBrush}" />
+                </Border>
+                <StackPanel>
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Right" Text="{Binding StatusText}" Foreground="{StaticResource TextSecondary}" />
+                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                    </DockPanel>
+                    <controls:SegmentBar Height="8" Margin="0,8,0,8" Progress="{Binding Progress}" />
+                    <TextBlock Text="{Binding DetailText}" Foreground="{StaticResource TextSecondary}" FontSize="12" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{Binding Location}" Foreground="{StaticResource TextMuted}" FontSize="12" Margin="0,2,0,0" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+            </DockPanel>
         </Border>
-
-        <!-- Statuszeile -->
-        <DockPanel Grid.Row="4" Margin="18,0,18,10">
-            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                <Ellipse x:Name="QueueDot" Width="8" Height="8" Margin="0,0,8,0" VerticalAlignment="Center">
-                    <Ellipse.Style>
-                        <Style TargetType="Ellipse">
-                            <Setter Property="Fill" Value="{StaticResource TextMuted}" />
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding QueueRunning}" Value="True">
-                                    <Setter Property="Fill" Value="{StaticResource Green}" />
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </Ellipse.Style>
-                </Ellipse>
-                <TextBlock Text="{Binding QueueStatusText}" Foreground="{StaticResource TextSecondary}" FontSize="12" />
-            </StackPanel>
-            <TextBlock Text="{Binding StatusText}" Foreground="{StaticResource TextSecondary}" FontSize="12" />
-        </DockPanel>
     </Grid>
 </ui:FluentWindow>
