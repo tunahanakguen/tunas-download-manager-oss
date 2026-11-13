@@ -390,11 +390,6 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
       (answer) => reply({ shown: !chrome.runtime.lastError && Boolean(answer?.shown) }));
     return true;
   }
-  // Getarnte HLS-Liste, erkannt von page.js am Inhalt.
-  if (message?.type === "tunas-stream" && sender.tab && /^https?:/i.test(message.url ?? "")) {
-    addStream(sender.tab.id, sender.frameId, message.url, "hls");
-    return;
-  }
   if (message?.type === "tunas-video") {
     sendMedia(message, sender).then((sent) => reply({ ok: sent }));
     return true;

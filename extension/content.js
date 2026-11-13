@@ -235,12 +235,6 @@
     await ask(message);
   }
 
-  // Getarnte Stream-Listen, die page.js im Seitenkontext erkannt hat.
-  addEventListener("message", (e) => {
-    if (e.source !== window || typeof e.data?.__tunasStream !== "string") return;
-    ask({ type: "tunas-stream", url: e.data.__tunasStream });
-  });
-
   // ---------- Wann das Symbol erscheint ----------
 
   // Video unter dem Mauszeiger finden (Steuerleisten der Player liegen oft über dem <video>).
