@@ -276,4 +276,34 @@ public sealed class MediaTests : IDisposable
         var choice = new MediaChoice(new Uri(url), Info("yt-dlp-Titel", 480));
         Assert.Equal(expected, MediaProbe.ChooseTitle(choice, pageTitle));
     }
+
+    [Fact]
+    public void PlayedFiles_ComeFromTheBrowserMessage_LargestFirst()
+    {
+        var message = BrowserProtocol.Parse("""
+            {"type":"media","url":"https://site.example/p/1","files":[
+              {"url":"https://cdn.example/preview.mp4","size":1000,"mime":"video/mp4","cookies":""},
+              {"url":"blob:https://site.example/abc","size":0,"mime":"video/mp4"},
+              {"url":"https://cdn.example/v/full?token=1","size":250000000,"mime":"video/webm","cookies":"a=b"}]}
+            """)!;
+
+        var files = PlayedMedia.Usable(message.Files);
+
+        Assert.Equal(["https://cdn.example/v/full?token=1", "https://cdn.example/preview.mp4"], files.Select(f => f.Url));
+        Assert.Equal("a=b", files[0].Cookies);
+        Assert.Equal(".webm", PlayedMedia.Extension(files[0]));   // aus dem Content-Type
+        Assert.Equal(".mp4", PlayedMedia.Extension(files[1]));    // aus der Adresse
+        var options = PlayedMedia.Options(files);
+        Assert.Equal(250000000, options[0].EstimatedSize);
+        Assert.Same(files[1], PlayedMedia.FromCode(files, options[1].Code));
+        Assert.Null(PlayedMedia.FromCode(files, "v720"));
+    }
+
+    [Fact]
+    public void PlayedAudio_GetsAudioExtension()
+    {
+        var file = new PlayedFile("https://cdn.example/stream", 5000, "audio/mpeg", null);
+        Assert.True(PlayedMedia.IsAudio(file));
+        Assert.Equal(".mp3", PlayedMedia.Extension(file));
+    }
 }

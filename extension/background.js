@@ -275,16 +275,70 @@ chrome.webRequest.onBeforeRequest.addListener((details) => {
   }
 }, { urls: ["<all_urls>"], types: ["media", "xmlhttprequest", "other"] });
 
+// Dateien, die ein <video>/<audio> direkt abspielt (MP4, WebM …), mit Größe und Typ aus der Antwort.
+// Kennt yt-dlp eine Seite nicht oder lehnt sie ab, lädt TUNAS genau diese Datei. Stream-Listen ohne
+// .m3u8/.mpd in der Adresse erkennt erst der Content-Type.
+const files = new Map(); // tabId → [{ url, size, mime }]
+
+chrome.webRequest.onHeadersReceived.addListener((details) => {
+  if (details.tabId < 0 || /googlevideo\.com/i.test(details.url)) return;
+  const header = (name) => details.responseHeaders?.find((h) => h.name.toLowerCase() === name)?.value ?? "";
+  const mime = header("content-type").split(";")[0].trim().toLowerCase();
+  if (/mpegurl|dash\+xml/.test(mime)) {
+    const list = streams.get(details.tabId) ?? [];
+    if (!list.some((s) => s.url === details.url)) {
+      list.push({ url: details.url, kind: mime.includes("dash") ? "dash" : "hls" });
+      streams.set(details.tabId, list.slice(-20));
+    }
+    return;
+  }
+  if (details.type !== "media" || !/^(video|audio)\//.test(mime)) return;
+  // Bei Teilanfragen steht die Gesamtgröße in Content-Range („bytes 0-1023/52428800“).
+  const total = /\/(\d+)\s*$/.exec(header("content-range"))?.[1] ?? header("content-length");
+  const list = files.get(details.tabId) ?? [];
+  const known = list.find((f) => f.url === details.url);
+  if (known) { known.size ||= Number(total) || 0; return; }
+  list.push({ url: details.url, size: Number(total) || 0, mime });
+  files.set(details.tabId, list.slice(-10));
+}, { urls: ["<all_urls>"], types: ["media", "xmlhttprequest", "other"] }, ["responseHeaders"]);
+
 chrome.webNavigation.onCommitted.addListener((details) => {
-  if (details.frameId === 0) streams.delete(details.tabId);
+  if (details.frameId !== 0) return;
+  streams.delete(details.tabId);
+  files.delete(details.tabId);
 });
-chrome.tabs.onRemoved.addListener((tabId) => streams.delete(tabId));
+chrome.tabs.onRemoved.addListener((tabId) => {
+  streams.delete(tabId);
+  files.delete(tabId);
+});
 
 // Hinweise ins App-Protokoll, damit sich ein fehlendes Video-Symbol ohne Entwicklertools klären lässt.
 function diag(sender, text) {
   let host = "?";
   try { host = new URL(sender.url || sender.tab?.url).hostname; } catch { }
   send({ type: "diag", text: `${host}: ${text}` });
+}
+
+async function sendMedia(message, sender) {
+  const tabStreams = streams.get(sender.tab?.id) ?? [];
+  // Die angeklickte Quelle zuerst, falls der Player sie direkt abspielt (kein blob:).
+  const tabFiles = [...(files.get(sender.tab?.id) ?? [])]
+    .sort((a, b) => (b.url === message.src) - (a.url === message.src) || b.size - a.size);
+  const withCookies = await Promise.all(tabFiles.map(async (f) => ({ ...f, cookies: await cookiesFor(f.url) })));
+  if (!tabFiles.length && !tabStreams.length) diag(sender, "Keine Videodatei und kein Stream im Netzverkehr gesehen");
+  return send({
+    type: "media",
+    src: message.src,                      // direkte Quelle des angeklickten Videos, falls vorhanden
+    url: message.url,                      // Seite oder eingebetteter Frame (z. B. youtube.com/embed/…)
+    pageUrl: sender.tab?.url ?? null,
+    // Titel des Tabs: im Player-Frame steht oft nur eine Nummer.
+    title: sender.tab?.title || message.title || null,
+    // Der Player-Frame lädt die Streams; CDNs prüfen oft genau diesen Referer.
+    referrer: message.url || sender.tab?.url || null,
+    userAgent: navigator.userAgent,
+    streams: tabStreams.map((s) => s.url),
+    files: withCookies,
+  });
 }
 
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
@@ -315,20 +369,8 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     return;
   }
   if (message?.type === "tunas-video") {
-    const tabStreams = streams.get(sender.tab?.id) ?? [];
-    const sent = send({
-      type: "media",
-      src: message.src,                      // direkte Quelle des angeklickten Videos, falls vorhanden
-      url: message.url,                      // Seite oder eingebetteter Frame (z. B. youtube.com/embed/…)
-      pageUrl: sender.tab?.url ?? null,
-      // Titel des Tabs: im Player-Frame steht oft nur eine Nummer.
-      title: sender.tab?.title || message.title || null,
-      // Der Player-Frame lädt die Streams; CDNs prüfen oft genau diesen Referer.
-      referrer: message.url || sender.tab?.url || null,
-      userAgent: navigator.userAgent,
-      streams: tabStreams.map((s) => s.url),
-    });
-    reply({ ok: sent });
+    sendMedia(message, sender).then((sent) => reply({ ok: sent }));
+    return true;
   }
 });
 

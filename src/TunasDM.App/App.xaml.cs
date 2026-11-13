@@ -270,7 +270,8 @@ public partial class App : Application, IAppActions
                     Fire(OfferDownloadAsync(download, fromClipboard: false, fromBrowser: true));
                 break;
             case "media" when message.MediaCandidates() is { Count: > 0 } candidates:
-                Fire(OfferMediaAsync(candidates, message.Title, message.Referrer ?? message.PageUrl, message.UserAgent));
+                Fire(OfferMediaAsync(candidates, message.Title, message.Referrer ?? message.PageUrl, message.UserAgent,
+                    PlayedMedia.Usable(message.Files)));
                 break;
             case "links" when message.Links is { Count: > 0 } links:
                 var dialog = new LinksWindow(links, message.Referrer, Manager.Settings);
@@ -457,9 +458,14 @@ public partial class App : Application, IAppActions
     }
 
     /// <summary>„Video laden“: Qualität wählen, dann als Medien-Download (yt-dlp) einreihen.</summary>
-    private async Task OfferMediaAsync(IReadOnlyList<Uri> candidates, string? title, string? referrer, string? userAgent)
+    private async Task OfferMediaAsync(IReadOnlyList<Uri> candidates, string? title, string? referrer, string? userAgent,
+        IReadOnlyList<PlayedFile>? played = null)
     {
-        var dialog = new MediaWindow(candidates, title, referrer, userAgent, Manager.Settings) { Queues = Manager.Queues };
+        var dialog = new MediaWindow(candidates, title, referrer, userAgent, Manager.Settings)
+        {
+            Queues = Manager.Queues,
+            PlayedFiles = played ?? [],
+        };
         if (dialog.ShowDialog() == true && dialog.Result is { } result && await ResolveDuplicateAsync(result))
         {
             var item = Manager.Add(result, startNow: dialog.StartNow);

@@ -86,6 +86,9 @@ public sealed record BrowserMessage
     /// <summary>Für „media“: direkte Quelle des angeklickten Videos (leer bei blob:-Quellen wie YouTube).</summary>
     public string? Src { get; init; }
 
+    /// <summary>Für „media“: Dateien, die der Player im Tab abgespielt hat, mit Größe, Typ und Cookies.</summary>
+    public List<PlayedFile>? Files { get; init; }
+
     /// <summary>Für „diag“: Hinweis der Erweiterung fürs Protokoll (z. B. warum kein Video-Symbol erscheint).</summary>
     public string? Text { get; init; }
 
@@ -116,6 +119,8 @@ public sealed record BrowserMessage
 }
 
 public sealed record LinkInfo(string Url, string? Text);
+
+public sealed record PlayedFile(string Url, long? Size, string? Mime, string? Cookies);
 
 public sealed record ConfigMessage
 {

@@ -3,6 +3,7 @@ using System.Windows.Controls;
 using System.Windows.Media.Imaging;
 using Microsoft.Win32;
 using TunasDM.Core;
+using TunasDM.Core.Browser;
 using TunasDM.Core.Management;
 using TunasDM.Core.Media;
 
@@ -46,6 +47,9 @@ public partial class MediaWindow : Wpf.Ui.Controls.FluentWindow
     /// <summary>Warteschlangen für „Später laden“ (bei mehreren klappt eine Auswahl auf).</summary>
     public IReadOnlyList<DownloadQueue> Queues { get; init; } = [];
 
+    /// <summary>Dateien, die der Player im Browser abgespielt hat; Ersatz, wenn yt-dlp nichts findet.</summary>
+    public IReadOnlyList<PlayedFile> PlayedFiles { get; init; } = [];
+
     /// <summary>
     /// Alle Kandidaten gleichzeitig abfragen (direkte Quelle, Player-Frame, Seite, erkannte Streams)
     /// und die beste Fassung zeigen – nicht einfach die erste, die antwortet.
@@ -77,6 +81,14 @@ public partial class MediaWindow : Wpf.Ui.Controls.FluentWindow
             {
                 _url = choice.Url;
                 Show(choice.Info, MediaProbe.ChooseTitle(choice, _pageTitle));
+                // Fremde Seite (allgemeiner Extraktor): yt-dlp lädt ohne die Cookies des Browsers und scheitert
+                // dann oft an signierten Adressen. Die abgespielte Datei kommt deshalb zuerst.
+                if (PlayedFiles.Count > 0 && !MediaSites.IsKnownSite(choice.Url))
+                {
+                    var options = PlayedMedia.Options(PlayedFiles).Concat(choice.Info.Options).ToList();
+                    Options.ItemsSource = options;
+                    Options.SelectedItem = options[0];
+                }
                 return;
             }
         }
@@ -84,7 +96,26 @@ public partial class MediaWindow : Wpf.Ui.Controls.FluentWindow
         {
             return;
         }
-        ShowError(lastError is null ? L.T("Auf dieser Seite wurde kein Video gefunden.") : L.T("Kein Video gefunden:") + " " + lastError);
+        if (PlayedFiles.Count > 0)
+            ShowPlayed();
+        else
+            ShowError(lastError is null ? L.T("Auf dieser Seite wurde kein Video gefunden.") : L.T("Kein Video gefunden:") + " " + lastError);
+    }
+
+    /// <summary>yt-dlp kennt die Seite nicht oder lehnt sie ab: die Datei anbieten, die der Browser abspielt.</summary>
+    private void ShowPlayed()
+    {
+        LoadingPanel.Visibility = Visibility.Collapsed;
+        var first = new Uri(PlayedFiles[0].Url);
+        string title = MediaProbe.CleanPageTitle(_pageTitle) ?? Path.GetFileNameWithoutExtension(first.AbsolutePath);
+        TitleText.Text = title;
+        MetaText.Text = L.T("Datei, die der Browser abspielt") + "  ·  " + first.Host;
+        NameBox.Text = FileNameHelper.Sanitize(title);
+        var options = PlayedMedia.Options(PlayedFiles);
+        Options.ItemsSource = options;
+        Options.SelectedItem = options[0];
+        OptionsLabel.Visibility = Options.Visibility = Visibility.Visible;
+        StartButton.IsEnabled = LaterButton.IsEnabled = true;
     }
 
     private async void OnSetupTools(object sender, RoutedEventArgs e) => await SetupToolsAsync();
@@ -185,7 +216,10 @@ public partial class MediaWindow : Wpf.Ui.Controls.FluentWindow
 
     private void Finish(bool startNow, long? queueId = null)
     {
-        if (_url is null || Options.SelectedItem is not MediaOption option)
+        if (Options.SelectedItem is not MediaOption option)
+            return;
+        var played = PlayedMedia.FromCode(PlayedFiles, option.Code);
+        if (_url is null && played is null)
             return;
         string folder = FolderBox.Text.Trim();
         string name = NameBox.Text.Trim();
@@ -196,9 +230,31 @@ public partial class MediaWindow : Wpf.Ui.Controls.FluentWindow
             return;
         }
 
+        if (played is not null)
+        {
+            // Gewöhnlicher Download der Datei, mit den Cookies des Tabs (signierte CDN-Adressen prüfen sie oft).
+            string extension = PlayedMedia.Extension(played);
+            string file = name.EndsWith(extension, StringComparison.OrdinalIgnoreCase) ? name : name + extension;
+            Result = new NewDownload(new Uri(played.Url))
+            {
+                FileName = file,
+                Directory = folder,
+                Category = Category.For(file, _settings.Categories).Name,
+                Referrer = _referrer,
+                Cookies = string.IsNullOrEmpty(played.Cookies) ? null : played.Cookies,
+                UserAgent = _userAgent,
+                KnownSize = played.Size is > 0 ? played.Size.Value : -1,
+                Description = TitleText.Text,
+                QueueId = queueId,
+            };
+            StartNow = startNow;
+            DialogResult = true;
+            return;
+        }
+
         if (!option.IsAudio)
             _settings.PreferredMediaFormat = option.Code;
-        Result = new NewDownload(_url)
+        Result = new NewDownload(_url!)
         {
             Kind = DownloadKind.Media,
             MediaFormat = option.Code,
