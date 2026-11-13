@@ -99,7 +99,7 @@
     relayed = null;
   }
 
-  // Über der oberen Kante, rechtsbündig (wie IDM); ist darüber kein Platz, innen oben rechts.
+  // Über der oberen Kante, rechtsbündig; ist darüber kein Platz, innen oben rechts.
   function placeAt(r) {
     const height = host.offsetHeight || 36;
     let top = r.top - height - GAP;
