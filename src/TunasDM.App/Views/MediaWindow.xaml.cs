@@ -74,11 +74,28 @@ public partial class MediaWindow : Wpf.Ui.Controls.FluentWindow
         try
         {
             // Höchstens sechs yt-dlp-Prozesse; die ersten Stream-Listen sind meist die Master-Listen.
+            // Fürs Protokoll: was der Browser geliefert hat und was yt-dlp je Quelle findet.
+            Services.Logger.Write($"Video laden: {_candidates.Count} Quelle(n), {PlayedFiles.Count} abgespielte Datei(en)"
+                + string.Concat(PlayedFiles.Select(f => $"\n    Datei {f.Mime} {(f.Size is > 0 ? ByteSize.Format(f.Size.Value) : "?")}  {Short(f.Url)}")));
             var choice = await MediaProbe.ProbeBestAsync(_candidates.Take(6).ToList(),
-                (url, token) => YtDlp.ProbeAsync(url.ToString(), _referrer, _userAgent, token),
+                async (url, token) =>
+                {
+                    try
+                    {
+                        var info = await YtDlp.ProbeAsync(url.ToString(), _referrer, _userAgent, token);
+                        Services.Logger.Write($"    yt-dlp {Short(url.ToString())}: {string.Join(", ", info.Options.Select(o => o.Label))}");
+                        return info;
+                    }
+                    catch (DownloadException ex)
+                    {
+                        Services.Logger.Write($"    yt-dlp {Short(url.ToString())}: {ex.Message}");
+                        throw;
+                    }
+                },
                 MediaProbe.DefaultGrace, _probe.Token, error => lastError = error);
             if (choice is not null)
             {
+                Services.Logger.Write($"    gewählt: {Short(choice.Url.ToString())}");
                 _url = choice.Url;
                 Show(choice.Info, MediaProbe.ChooseTitle(choice, _pageTitle));
                 // Fremde Seite (allgemeiner Extraktor): yt-dlp lädt ohne die Cookies des Browsers und scheitert
@@ -101,6 +118,9 @@ public partial class MediaWindow : Wpf.Ui.Controls.FluentWindow
         else
             ShowError(lastError is null ? L.T("Auf dieser Seite wurde kein Video gefunden.") : L.T("Kein Video gefunden:") + " " + lastError);
     }
+
+    /// <summary>Adresse fürs Protokoll kürzen (signierte Adressen sind lang und gehören nicht vollständig hinein).</summary>
+    private static string Short(string url) => url.Length <= 110 ? url : url[..110] + "…";
 
     /// <summary>yt-dlp kennt die Seite nicht oder lehnt sie ab: die Datei anbieten, die der Browser abspielt.</summary>
     private void ShowPlayed()

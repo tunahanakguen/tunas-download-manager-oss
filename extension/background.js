@@ -368,6 +368,13 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     diag(sender, message.text);
     return;
   }
+  // Video in einem Unterframe: das Hauptfenster soll das Symbol über dem Frame zeigen.
+  if (message?.type === "tunas-frame-video") {
+    if (!sender.tab || !sender.frameId) { reply({ shown: false }); return; }
+    chrome.tabs.sendMessage(sender.tab.id, { ...message, type: "tunas-show-frame", frameUrl: sender.url }, { frameId: 0 },
+      (answer) => reply({ shown: !chrome.runtime.lastError && Boolean(answer?.shown) }));
+    return true;
+  }
   if (message?.type === "tunas-video") {
     sendMedia(message, sender).then((sent) => reply({ ok: sent }));
     return true;
