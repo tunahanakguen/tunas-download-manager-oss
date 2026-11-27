@@ -21,6 +21,9 @@ public sealed class AppSettings
     /// <summary>Beim Start eines Downloads sein Fortschrittsfenster öffnen.</summary>
     public bool ShowProgressDialog { get; set; } = true;
     public bool MinimizeToTray { get; set; } = true;
+
+    /// <summary>Fertige Downloads nach so vielen Tagen von selbst aus der Liste nehmen (Dateien bleiben); 0 = nie.</summary>
+    public int CleanUpAfterDays { get; set; }
     public bool StartWithWindows { get; set; }
     public bool IgnoreModificationTimeChanges { get; set; }
 

@@ -419,6 +419,33 @@ public sealed class DownloadManager : IAsyncDisposable
         PumpQueue();
     }
 
+    /// <summary>
+    /// Fertig und darf beim Aufräumen aus der Liste: nicht in einer Sync-Warteschlange, die ihre Dateien
+    /// später wieder mit dem Server vergleicht.
+    /// </summary>
+    public bool CanCleanUp(DownloadItem item)
+    {
+        if (item.Status != DownloadStatus.Completed)
+            return false;
+        lock (_lock)
+            return !_queues.Any(q => q.Sync && q.Id == item.QueueId);
+    }
+
+    /// <summary>
+    /// Fertige Downloads aus der Liste nehmen; die Dateien bleiben. Mit <paramref name="completedBefore"/>
+    /// nur die, die vor diesem Zeitpunkt fertig wurden (automatisches Aufräumen). Gibt die Anzahl zurück.
+    /// </summary>
+    public async Task<int> CleanUpAsync(IEnumerable<DownloadItem>? among = null, DateTimeOffset? completedBefore = null)
+    {
+        var targets = (among ?? Items)
+            .Where(CanCleanUp)
+            .Where(i => completedBefore is null || (i.CompletedAt ?? i.AddedAt) < completedBefore)
+            .ToList();
+        foreach (var item in targets)
+            await RemoveAsync(item, deleteFile: false).ConfigureAwait(false);
+        return targets.Count;
+    }
+
     /// <summary>Datei verwerfen und von vorne laden.</summary>
     public async Task RestartAsync(DownloadItem item)
     {

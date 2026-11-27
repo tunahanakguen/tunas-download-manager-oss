@@ -22,6 +22,16 @@ public partial class App : Application, IAppActions
     private BrowserBridge? _browser;
     private QueueScheduler? _scheduler;
     private DispatcherTimer? _schedulerTimer;
+    private DispatcherTimer? _cleanUpTimer;
+
+    private async Task CleanUpAsync()
+    {
+        if (Manager.Settings.CleanUpAfterDays <= 0)
+            return;
+        int removed = await Manager.CleanUpAsync(completedBefore: DateTimeOffset.Now.AddDays(-Manager.Settings.CleanUpAfterDays));
+        if (removed > 0)
+            Logger.Write($"Aufräumen: {removed} fertige Downloads älter als {Manager.Settings.CleanUpAfterDays} Tage aus der Liste genommen.");
+    }
     private readonly Dictionary<DownloadItem, ProgressWindow> _progressWindows = new();
     private readonly HashSet<long> _quitAfter = new();
     private UpdateAddressWindow? _addressWindow;
@@ -78,6 +88,11 @@ public partial class App : Application, IAppActions
         _schedulerTimer = new DispatcherTimer(TimeSpan.FromSeconds(15), DispatcherPriority.Background,
             (_, _) => _scheduler.Tick(DateTime.Now), Dispatcher);
         _schedulerTimer.Start();
+
+        // Fertige Downloads nach der eingestellten Zeit aus der Liste nehmen: beim Start und stündlich.
+        _cleanUpTimer = new DispatcherTimer(TimeSpan.FromHours(1), DispatcherPriority.Background, (_, _) => Fire(CleanUpAsync()), Dispatcher);
+        _cleanUpTimer.Start();
+        Fire(CleanUpAsync());
 
         _viewModel = new MainViewModel(Manager, this);
         _window = new MainWindow(_viewModel);

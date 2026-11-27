@@ -37,6 +37,8 @@ public partial class OptionsWindow : Wpf.Ui.Controls.FluentWindow
         ShowComplete.IsChecked = settings.ShowCompleteDialog;
         ShowProgress.IsChecked = settings.ShowProgressDialog;
         CheckUpdates.IsChecked = settings.CheckForUpdates;
+        CleanUpBox.ItemsSource = CleanUpDays.Select(d => d == 0 ? L.T("Nie") : L.F(d == 1 ? "Nach {0} Tag" : "Nach {0} Tagen", d)).ToList();
+        CleanUpBox.SelectedIndex = Math.Max(0, Array.IndexOf(CleanUpDays, settings.CleanUpAfterDays));
         LanguageBox.ItemsSource = L.Languages.Select(l => l.Code.Length == 0 ? L.T(l.Name) : l.Name).ToList();
         LanguageBox.SelectedIndex = Math.Max(0, L.Languages.ToList().FindIndex(l => l.Code == settings.Language));
         ThemeBox.ItemsSource = new[] { L.T("Wie Windows"), L.T("Dunkel"), L.T("Hell") };
@@ -133,6 +135,7 @@ public partial class OptionsWindow : Wpf.Ui.Controls.FluentWindow
             ShowVideoButton = ShowVideoButton.IsChecked == true,
             PreferredMediaFormat = _preferredMediaFormat,
             CheckForUpdates = CheckUpdates.IsChecked == true,
+            CleanUpAfterDays = CleanUpDays[Math.Max(0, CleanUpBox.SelectedIndex)],
             Language = L.Languages[Math.Max(0, LanguageBox.SelectedIndex)].Code,
             Theme = Theme.Modes[Math.Max(0, ThemeBox.SelectedIndex)].Code,
             LastUpdateCheck = _current.LastUpdateCheck,
@@ -144,6 +147,9 @@ public partial class OptionsWindow : Wpf.Ui.Controls.FluentWindow
             Result.ProxyPasswordProtected = null;
         DialogResult = true;
     }
+
+    /// <summary>Wahl für „Fertige Downloads aufräumen“; 0 = nie.</summary>
+    private static readonly int[] CleanUpDays = [0, 1, 7, 30, 90];
 
     private string _preferredMediaFormat = "v1080";
     private string? _proxyPasswordProtected;

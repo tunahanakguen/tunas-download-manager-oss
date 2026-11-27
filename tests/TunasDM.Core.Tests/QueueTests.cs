@@ -318,4 +318,42 @@ public sealed class QueueTests : IDisposable
         Assert.Equal(server.Expected("v2"), await File.ReadAllBytesAsync(path));
         Assert.Single(Directory.GetFiles(_directory, "liste*"));
     }
+
+    // ---------- Aufräumen ----------
+
+    [Fact]
+    public async Task CleanUp_RemovesOnlyCompleted_KeepsFilesAndSyncQueues()
+    {
+        await using var manager = NewManager();
+        var sync = manager.AddQueue("Sync");
+        sync.Sync = true;
+        manager.UpdateQueue(sync);
+        string file = Path.Combine(_directory, "alt.bin");
+        File.WriteAllText(file, "x");
+        var database = new DownloadDatabase(DatabasePath);
+        var now = DateTimeOffset.Now;
+        DownloadItem Item(string name, DownloadStatus status, int daysAgo, long queue = DownloadQueue.MainId) => new()
+        {
+            Url = "https://example.org/" + name, FileName = name, Directory = _directory, Status = status, QueueId = queue,
+            AddedAt = now.AddDays(-daysAgo - 1), CompletedAt = status == DownloadStatus.Completed ? now.AddDays(-daysAgo) : null,
+            FilePath = status == DownloadStatus.Completed ? Path.Combine(_directory, name) : null,
+        };
+        foreach (var item in new[]
+        {
+            Item("alt.bin", DownloadStatus.Completed, 40), Item("neu.bin", DownloadStatus.Completed, 2),
+            Item("halb.bin", DownloadStatus.Paused, 40), Item("sync.bin", DownloadStatus.Completed, 40, sync.Id),
+        })
+            database.Insert(item);
+        manager.Load();
+
+        // Automatisch: nur, was vor mehr als 30 Tagen fertig wurde.
+        Assert.Equal(1, await manager.CleanUpAsync(completedBefore: now.AddDays(-30)));
+        Assert.Equal(["halb.bin", "neu.bin", "sync.bin"], manager.Items.Select(i => i.FileName).Order());
+        Assert.True(File.Exists(file)); // Datei bleibt
+
+        // Knopf: alle fertigen, außer der Sync-Warteschlange.
+        Assert.Equal(1, await manager.CleanUpAsync());
+        Assert.Equal(["halb.bin", "sync.bin"], manager.Items.Select(i => i.FileName).Order());
+        Assert.Equal(["halb.bin", "sync.bin"], new DownloadDatabase(DatabasePath).LoadAll().Select(i => i.FileName).Order());
+    }
 }

@@ -403,6 +403,7 @@ public sealed partial class MainViewModel : ObservableObject
         StartQueueCommand.NotifyCanExecuteChanged();
         StopQueueCommand.NotifyCanExecuteChanged();
         PauseAllCommand.NotifyCanExecuteChanged();
+        CleanUpCommand.NotifyCanExecuteChanged();
     }
 
     [RelayCommand]
@@ -465,6 +466,23 @@ public sealed partial class MainViewModel : ObservableObject
             return;
         foreach (var row in rows)
             await _manager.RemoveAsync(row.Item, deleteFile: false);
+    }
+
+    /// <summary>Fertige in der aktuellen Ansicht (ohne Sync-Warteschlangen).</summary>
+    private List<DownloadItemViewModel> CleanUpTargets() =>
+        ItemsView.Cast<DownloadItemViewModel>().Where(r => _manager.CanCleanUp(r.Item)).ToList();
+
+    private bool CanCleanUp() => ItemsView.Cast<DownloadItemViewModel>().Any(r => _manager.CanCleanUp(r.Item));
+
+    /// <summary>„Aufräumen“: fertige Downloads der Ansicht aus der Liste nehmen, Dateien bleiben.</summary>
+    [RelayCommand(CanExecute = nameof(CanCleanUp))]
+    private async Task CleanUp()
+    {
+        var rows = CleanUpTargets();
+        string what = rows.Count == 1 ? L.T("1 fertigen Download") : L.F("{0} fertige Downloads", rows.Count);
+        if (!_actions.Confirm(L.F("{0} aus der Liste entfernen?", what) + "\n\n" + L.T("Die Dateien bleiben erhalten.")))
+            return;
+        await _manager.CleanUpAsync(rows.Select(r => r.Item));
     }
 
     [RelayCommand(CanExecute = nameof(HasTargets))]
