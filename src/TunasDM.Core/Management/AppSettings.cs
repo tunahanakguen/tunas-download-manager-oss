@@ -24,6 +24,10 @@ public sealed class AppSettings
 
     /// <summary>Fertige Downloads nach so vielen Tagen von selbst aus der Liste nehmen (Dateien bleiben); 0 = nie.</summary>
     public int CleanUpAfterDays { get; set; }
+
+    /// <summary>„Alle Links laden“: zuletzt „in einen eigenen Ordner“ gewählt.</summary>
+    public bool LinksIntoOwnFolder { get; set; }
+
     public bool StartWithWindows { get; set; }
     public bool IgnoreModificationTimeChanges { get; set; }
 

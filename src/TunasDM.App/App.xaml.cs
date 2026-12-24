@@ -289,12 +289,13 @@ public partial class App : Application, IAppActions
                     PlayedMedia.Usable(message.Files)));
                 break;
             case "links" when message.Links is { Count: > 0 } links:
-                var dialog = new LinksWindow(links, message.Referrer, Manager.Settings);
+                var dialog = new LinksWindow(links, message.Referrer, Manager.Settings, pageTitle: message.Title);
                 if (dialog.ShowDialog() == true)
                 {
+                    Manager.SaveSettings();
                     // Keine Cookies: die Links können auf beliebige andere Server zeigen.
                     foreach (var url in dialog.Selected)
-                        Manager.Add(new NewDownload(url) { Referrer = message.Referrer, UserAgent = message.UserAgent }, startNow: false);
+                        Manager.Add(new NewDownload(url) { Referrer = message.Referrer, UserAgent = message.UserAgent, Directory = dialog.Folder }, startNow: false);
                     if (dialog.StartNow)
                         Manager.StartQueue();
                 }
@@ -338,13 +339,14 @@ public partial class App : Application, IAppActions
         if (dialog.ShowDialog() != true)
             return;
         var byUrl = found.GroupBy(f => f.Url.ToString()).ToDictionary(g => g.Key, g => g.First());
+        Manager.SaveSettings();
         int added = 0;
         foreach (var url in dialog.Selected)
         {
             if (Manager.FindDuplicate(url) is not null)
                 continue;
             // Referer = Seite, auf der die Datei verlinkt war (manche Server prüfen das).
-            Manager.Add(new NewDownload(url) { Referrer = byUrl.GetValueOrDefault(url.ToString())?.Page.ToString() }, startNow: false);
+            Manager.Add(new NewDownload(url) { Referrer = byUrl.GetValueOrDefault(url.ToString())?.Page.ToString(), Directory = dialog.Folder }, startNow: false);
             added++;
         }
         Logger.Write($"Site-Grabber {start.Host}: {found.Count} gefunden, {added} hinzugefügt.");
@@ -392,13 +394,14 @@ public partial class App : Application, IAppActions
         if (dialog.ShowDialog() != true)
             return;
         var byUrl = links.ToDictionary(l => l.Url.ToString());
+        Manager.SaveSettings();
         int added = 0;
         foreach (var url in dialog.Selected)
         {
             var link = byUrl.GetValueOrDefault(url.ToString());
             if (Manager.FindDuplicate(url) is not null)
                 continue; // steht schon in der Liste
-            Manager.Add(new NewDownload(url) { Referrer = link?.Referrer, UserAgent = link?.UserAgent }, startNow: false);
+            Manager.Add(new NewDownload(url) { Referrer = link?.Referrer, UserAgent = link?.UserAgent, Directory = dialog.Folder }, startNow: false);
             added++;
         }
         Logger.Write($"Import „{Path.GetFileName(path)}“: {added} von {dialog.Selected.Count} hinzugefügt.");
@@ -459,12 +462,13 @@ public partial class App : Application, IAppActions
         };
         if (dialog.ShowDialog() != true)
             return;
+        Manager.SaveSettings();
         int added = 0;
         foreach (var link in dialog.Selected)
         {
             if (Manager.FindDuplicate(link) is not null)
                 continue;
-            Manager.Add(new NewDownload(link), startNow: false);
+            Manager.Add(new NewDownload(link) { Directory = dialog.Folder }, startNow: false);
             added++;
         }
         Logger.Write($"Batch-Download: {added} von {dialog.Selected.Count} hinzugefügt.");

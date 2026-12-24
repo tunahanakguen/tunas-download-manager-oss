@@ -25,6 +25,24 @@ public static class FileNameHelper
         return Sanitize(string.IsNullOrWhiteSpace(name) ? "download" : name);
     }
 
+    /// <summary>
+    /// Vorschlag für einen neuen Ordner: Titel der Seite, sonst ihr Server bzw. der Name der importierten Liste,
+    /// sonst der Server des ersten Links.
+    /// </summary>
+    public static string SuggestFolder(string? title, string? source, Uri? firstLink)
+    {
+        string? name = title;
+        if (string.IsNullOrWhiteSpace(name) && Uri.TryCreate(source, UriKind.Absolute, out var uri))
+            name = uri.IsFile ? Path.GetFileNameWithoutExtension(uri.LocalPath) : Host(uri);
+        if (string.IsNullOrWhiteSpace(name) && firstLink is not null)
+            name = Host(firstLink);
+        name = string.Join(' ', (name ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        // Kurz halten: darin liegen noch Dateien mit eigenen langen Namen.
+        return Sanitize(name.Length > 80 ? name[..80] : name);
+
+        static string Host(Uri uri) => uri.Host.StartsWith("www.", StringComparison.OrdinalIgnoreCase) ? uri.Host[4..] : uri.Host;
+    }
+
     public static string Sanitize(string name)
     {
         var invalid = Path.GetInvalidFileNameChars();

@@ -80,6 +80,50 @@ public partial class MainWindow : FluentWindow
         button.ContextMenu.IsOpen = true;
     }
 
+    /// <summary>Besen: Menü mit allem, was sich entfernen lässt.</summary>
+    private void OnCleanUpMenu(object sender, RoutedEventArgs e) =>
+        ShowChoices(ViewModel.CleanUpChoices(), (UIElement)sender, PlacementMode.Bottom);
+
+    /// <summary>Rechtsklick in der Seitenleiste: diesen Eintrag leeren, eigene Warteschlangen auch löschen.</summary>
+    private void OnNavMenu(object sender, MouseButtonEventArgs e)
+    {
+        if ((e.OriginalSource as DependencyObject)?.FindParent<ListBoxItem>() is { DataContext: FilterViewModel filter } entry)
+        {
+            ShowChoices(ViewModel.CleanUpChoices(filter), entry, PlacementMode.MousePoint);
+            e.Handled = true;
+        }
+    }
+
+    private static void ShowChoices(IEnumerable<CleanUpChoice?> choices, UIElement target, PlacementMode placement)
+    {
+        var menu = new ContextMenu { PlacementTarget = target, Placement = placement };
+        foreach (var choice in choices)
+            menu.Items.Add(choice is null ? new Separator() : MenuItemFor(choice, menu));
+        menu.IsOpen = true;
+    }
+
+    private static System.Windows.Controls.MenuItem MenuItemFor(CleanUpChoice choice, ContextMenu menu)
+    {
+        var item = new System.Windows.Controls.MenuItem
+        {
+            // Als TextBlock, damit ein „_“ im Namen einer Warteschlange nicht als Tastenkürzel verschwindet.
+            Header = new System.Windows.Controls.TextBlock { Text = choice.Count is { } count ? $"{choice.Title} ({count})" : choice.Title },
+            Icon = new SymbolIcon { Symbol = choice.Symbol },
+            IsEnabled = choice.Run is not null || choice.Children.Count > 0,
+        };
+        foreach (var child in choice.Children)
+            item.Items.Add(MenuItemFor(child, menu));
+        if (choice.Run is { } run)
+        {
+            item.Click += async (_, _) =>
+            {
+                menu.IsOpen = false; // sonst läge das Menü über der Rückfrage
+                await run();
+            };
+        }
+        return item;
+    }
+
     private void OnDragOver(object sender, DragEventArgs e)
     {
         e.Effects = DroppedUrl(e.Data) is not null || DroppedList(e.Data) is not null ? DragDropEffects.Copy : DragDropEffects.None;

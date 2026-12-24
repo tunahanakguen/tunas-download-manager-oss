@@ -31,6 +31,19 @@
             </StackPanel>
         </DockPanel>
 
+        <!-- Ziel: sonst sortiert TUNAS nach Kategorien, hier alles zusammen in einen eigenen Ordner -->
+        <StackPanel DockPanel.Dock="Bottom" Margin="0,14,0,0">
+            <CheckBox x:Name="FolderCheck" Content="{l:T 'Alles zusammen in einen neuen Ordner laden'}" Checked="OnFolderChanged" Unchecked="OnFolderChanged" />
+            <StackPanel x:Name="FolderPanel" Margin="28,6,0,0">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Content="{l:T 'Speicherort …'}" Padding="10,4" Margin="8,0,0,0" Click="OnBrowse" />
+                    <TextBlock Text="{l:T 'Ordnername'}" Style="{StaticResource Label}" />
+                    <TextBox x:Name="FolderBox" MaxLength="120" TextChanged="OnFolderChanged" />
+                </DockPanel>
+                <TextBlock x:Name="FolderText" Foreground="{StaticResource TextMuted}" FontSize="12" Margin="0,6,0,0" TextTrimming="CharacterEllipsis" />
+            </StackPanel>
+        </StackPanel>
+
         <Border Background="{StaticResource PanelBackground}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="8" Padding="6">
             <ListBox x:Name="List" Background="Transparent" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                      VirtualizingPanel.IsVirtualizing="True">

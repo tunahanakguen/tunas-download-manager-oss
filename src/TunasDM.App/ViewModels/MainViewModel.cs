@@ -28,6 +28,14 @@ public interface IAppActions
     bool Confirm(string message);
 }
 
+/// <summary>Ein Punkt der Aufräumen-Menüs; ohne <see cref="Run"/> und ohne Unterpunkte ausgegraut.</summary>
+public sealed record CleanUpChoice(string Title, SymbolRegular Symbol)
+{
+    public int? Count { get; init; }
+    public Func<Task>? Run { get; init; }
+    public IReadOnlyList<CleanUpChoice> Children { get; init; } = [];
+}
+
 public sealed partial class MainViewModel : ObservableObject
 {
     private readonly DownloadManager _manager;
@@ -403,7 +411,6 @@ public sealed partial class MainViewModel : ObservableObject
         StartQueueCommand.NotifyCanExecuteChanged();
         StopQueueCommand.NotifyCanExecuteChanged();
         PauseAllCommand.NotifyCanExecuteChanged();
-        CleanUpCommand.NotifyCanExecuteChanged();
     }
 
     [RelayCommand]
@@ -468,22 +475,74 @@ public sealed partial class MainViewModel : ObservableObject
             await _manager.RemoveAsync(row.Item, deleteFile: false);
     }
 
-    /// <summary>Fertige in der aktuellen Ansicht (ohne Sync-Warteschlangen).</summary>
-    private List<DownloadItemViewModel> CleanUpTargets() =>
-        ItemsView.Cast<DownloadItemViewModel>().Where(r => _manager.CanCleanUp(r.Item)).ToList();
-
-    private bool CanCleanUp() => ItemsView.Cast<DownloadItemViewModel>().Any(r => _manager.CanCleanUp(r.Item));
-
-    /// <summary>„Aufräumen“: fertige Downloads der Ansicht aus der Liste nehmen, Dateien bleiben.</summary>
-    [RelayCommand(CanExecute = nameof(CanCleanUp))]
-    private async Task CleanUp()
+    /// <summary>Besen-Menü: was sich aus der ganzen Liste entfernen lässt, mit Anzahl; null = Trennlinie.</summary>
+    public IReadOnlyList<CleanUpChoice?> CleanUpChoices()
     {
-        var rows = CleanUpTargets();
-        string what = rows.Count == 1 ? L.T("1 fertigen Download") : L.F("{0} fertige Downloads", rows.Count);
-        if (!_actions.Confirm(L.F("{0} aus der Liste entfernen?", what) + "\n\n" + L.T("Die Dateien bleiben erhalten.")))
-            return;
-        await _manager.CleanUpAsync(rows.Select(r => r.Item));
+        var choices = new List<CleanUpChoice?>
+        {
+            Remove(L.T("Fertige Downloads"), SymbolRegular.CheckmarkCircle24, _manager.CanCleanUp),
+            Remove(L.T("Angehaltene Downloads"), SymbolRegular.Pause24, i => i.Status == DownloadStatus.Paused),
+            Remove(L.T("Fehlgeschlagene Downloads"), SymbolRegular.ErrorCircle24, i => i.Status == DownloadStatus.Error),
+            Remove(L.T("Wartende Downloads"), SymbolRegular.Clock24, i => i.Status == DownloadStatus.Queued),
+            Remove(L.T("Alle unfertigen Downloads"), SymbolRegular.ArrowCircleDown24, i => i.Status != DownloadStatus.Completed),
+            null,
+        };
+        // Seitenleiste oder Suche schränken die Liste ein: genau das Gezeigte anbieten.
+        var shown = ItemsView.Cast<DownloadItemViewModel>().Select(r => r.Item).ToHashSet();
+        if (shown.Count > 0 && shown.Count < Items.Count)
+            choices.Add(Remove(L.T("Alles, was gerade angezeigt wird"), SymbolRegular.Filter24, shown.Contains));
+        choices.Add(Remove(L.T("Alle Downloads"), SymbolRegular.Delete24, _ => true));
+        choices.Add(null);
+
+        var queues = Filters.Where(f => QueueOf(f) is not null).ToList();
+        choices.Add(new CleanUpChoice(L.T("Warteschlange leeren"), SymbolRegular.TextBulletListLtr24)
+            { Children = queues.Select(f => Remove(f.Name, f.Symbol, f.Match)).ToList() });
+        choices.Add(new CleanUpChoice(L.T("Warteschlange löschen"), SymbolRegular.Dismiss24)
+            { Children = queues.Select(f => QueueOf(f)!).Where(q => !q.IsMain).Select(q => DeleteQueue(q, q.DisplayName)).ToList() });
+        return choices;
     }
+
+    /// <summary>Rechtsklick auf einen Eintrag der Seitenleiste.</summary>
+    public IReadOnlyList<CleanUpChoice?> CleanUpChoices(FilterViewModel filter)
+    {
+        var choices = new List<CleanUpChoice?>
+        {
+            Remove(filter.Name, SymbolRegular.Broom24, filter.Match) with { Title = L.F("„{0}“ leeren", filter.Name) },
+        };
+        if (QueueOf(filter) is { IsMain: false } queue)
+            choices.Add(DeleteQueue(queue, L.T("Warteschlange löschen")));
+        return choices;
+    }
+
+    private CleanUpChoice Remove(string title, SymbolRegular symbol, Func<DownloadItem, bool> match)
+    {
+        int count = Items.Count(r => match(r.Item));
+        return new CleanUpChoice(title, symbol) { Count = count, Run = count == 0 ? null : () => RemoveMatchingAsync(title, match) };
+    }
+
+    private async Task RemoveMatchingAsync(string title, Func<DownloadItem, bool> match)
+    {
+        var items = Items.Select(r => r.Item).Where(match).ToList();
+        if (items.Count == 0)
+            return;
+        string hint = items.All(i => i.Status == DownloadStatus.Completed)
+            ? L.T("Die Dateien bleiben erhalten.")
+            : L.T("Fertige Dateien bleiben erhalten, angefangene Teile werden gelöscht.");
+        string running = items.Any(i => i.IsActive) ? "\n" + L.T("Laufende Downloads werden abgebrochen.") : "";
+        if (_actions.Confirm(L.F("{0} ({1}) aus der Liste entfernen?", title, items.Count) + "\n\n" + hint + running))
+            await _manager.RemoveManyAsync(items, match);
+    }
+
+    private CleanUpChoice DeleteQueue(DownloadQueue queue, string title) => new(title, SymbolRegular.Delete24)
+    {
+        Run = () =>
+        {
+            string question = L.F("Warteschlange „{0}“ löschen?", queue.DisplayName);
+            if (_actions.Confirm(question + "\n\n" + L.T("Ihre Downloads wandern in die Hauptwarteschlange.")))
+                _manager.RemoveQueue(queue);
+            return Task.CompletedTask;
+        },
+    };
 
     [RelayCommand(CanExecute = nameof(HasTargets))]
     private async Task DeleteWithFile()
@@ -547,11 +606,14 @@ public sealed partial class MainViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanStartQueue))]
     private void StartQueue() => _manager.StartQueue(SelectedQueue);
 
-    private DownloadQueue SelectedQueue =>
-        SelectedFilter?.Path is { } path && path.StartsWith("Warteschlange/", StringComparison.Ordinal)
-        && long.TryParse(path["Warteschlange/".Length..], out long id) && _manager.Queues.FirstOrDefault(q => q.Id == id) is { } queue
-            ? queue
-            : _manager.MainQueue;
+    private DownloadQueue SelectedQueue => QueueOf(SelectedFilter) ?? _manager.MainQueue;
+
+    /// <summary>Die Warteschlange hinter einem Eintrag der Seitenleiste, sonst null.</summary>
+    private DownloadQueue? QueueOf(FilterViewModel? filter) =>
+        filter?.Path is { } path && path.StartsWith("Warteschlange/", StringComparison.Ordinal)
+        && long.TryParse(path["Warteschlange/".Length..], out long id)
+            ? _manager.Queues.FirstOrDefault(q => q.Id == id)
+            : null;
 
     private bool CanStartQueue()
     {

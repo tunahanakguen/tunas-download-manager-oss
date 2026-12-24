@@ -227,7 +227,9 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
     });
     const links = results?.[0]?.result ?? [];
     if (links.length) {
-      send({ type: "links", links, referrer: tab.url, userAgent: navigator.userAgent });
+      // Vorschlag für den Ordnernamen: die Überschrift auf der Seite, sonst der Titel des Tabs.
+      const heading = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: pageHeading }).catch(() => null);
+      send({ type: "links", links, title: heading?.[0]?.result || tab.title || null, referrer: tab.url, userAgent: navigator.userAgent });
     }
   } else if (info.menuItemId === "tunas-grab") {
     const url = info.pageUrl || tab?.url;
@@ -236,6 +238,23 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
 });
 
 const DOWNLOAD_URL = /^(https?|ftpe?s?):/i;
+
+// Läuft in der Seite: ihre sichtbare Hauptüberschrift, oder null. Viele Seiten setzen auch ihr Logo als <h1>:
+// der Name der Website zählt darum nicht, und eine Überschrift, die auch im Titel steht, geht vor.
+function pageHeading() {
+  const clean = (text) => (text || "").replace(/\s+/g, " ").trim();
+  const meta = (name) => clean(document.querySelector(`meta[property="${name}"]`)?.content);
+  const simple = (text) => text.toLowerCase().replace(/^www\./, "").replace(/[^\p{L}\p{N}]/gu, "");
+  const host = location.hostname.replace(/^www\./, "");
+  const site = new Set([meta("og:site_name"), host, host.split(".").slice(0, -1).join(".")].map(simple));
+  const usable = (text) => simple(text) !== "" && !site.has(simple(text));
+  const visible = (el) => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== "hidden";
+
+  const headings = [...document.querySelectorAll("h1")].filter(visible).map((h) => clean(h.innerText)).filter(usable);
+  const title = simple(document.title);
+  const inTitle = headings.filter((h) => title.includes(simple(h))).sort((a, b) => b.length - a.length);
+  return inTitle[0] || headings[0] || [meta("og:title")].find(usable) || null;
+}
 
 // Läuft in der Seite: alle Links sammeln (bei Auswahl nur die markierten).
 function collectLinks(selectionOnly) {

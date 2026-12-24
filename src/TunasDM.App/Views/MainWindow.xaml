@@ -161,7 +161,7 @@
                 <ui:Button Style="{StaticResource BarButton}" Command="{Binding DeleteCommand}" ToolTip="{l:T 'Aus der Liste entfernen (Entf)'}">
                     <ui:SymbolIcon Symbol="Delete24" FontSize="18" />
                 </ui:Button>
-                <ui:Button Style="{StaticResource BarButton}" Command="{Binding CleanUpCommand}" ToolTip="{l:T 'Aufräumen: fertige Downloads aus der Liste entfernen (Dateien bleiben)'}">
+                <ui:Button Style="{StaticResource BarButton}" Click="OnCleanUpMenu" ToolTip="{l:T 'Aufräumen: auswählen, was aus der Liste verschwinden soll'}">
                     <ui:SymbolIcon Symbol="Broom24" FontSize="18" />
                 </ui:Button>
                 <Border Width="1" Background="{StaticResource BorderBrush}" Margin="8,8" />
@@ -237,7 +237,8 @@
 
                 <ListBox x:Name="Nav" ItemsSource="{Binding Source={StaticResource FilterGroups}}" ItemContainerStyle="{StaticResource NavItem}"
                          Background="Transparent" BorderThickness="0" Padding="0" SelectionMode="Single"
-                         ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectionChanged="OnNavSelected">
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectionChanged="OnNavSelected"
+                         PreviewMouseRightButtonUp="OnNavMenu">
                     <ListBox.GroupStyle>
                         <GroupStyle>
                             <GroupStyle.HeaderTemplate>

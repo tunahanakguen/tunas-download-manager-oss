@@ -78,6 +78,7 @@ public sealed record BrowserMessage
     /// <summary>Für „media“: Seite im Tab (Url ist der Frame mit dem Video) und Titel.</summary>
     public string? PageUrl { get; init; }
 
+    /// <summary>Titel der Seite (für „media“ und „links“).</summary>
     public string? Title { get; init; }
 
     /// <summary>Für „media“: direkte Quellen und erkannte HLS-/DASH-Listen, falls die Seite selbst nichts liefert.</summary>

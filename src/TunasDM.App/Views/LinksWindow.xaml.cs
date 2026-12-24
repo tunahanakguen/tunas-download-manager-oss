@@ -12,11 +12,14 @@ public partial class LinksWindow : Wpf.Ui.Controls.FluentWindow
 {
     private readonly List<LinkRow> _rows;
     private readonly AppSettings _settings;
+    private readonly string _suggestedFolder;
+    private string _parentFolder;
 
-    public LinksWindow(IEnumerable<LinkInfo> links, string? page, AppSettings settings, bool selectAll = false)
+    public LinksWindow(IEnumerable<LinkInfo> links, string? page, AppSettings settings, bool selectAll = false, string? pageTitle = null)
     {
         InitializeComponent();
         _settings = settings;
+        _parentFolder = settings.DownloadsFolder;
         _rows = links
             .Select(l => Uri.TryCreate(l.Url, UriKind.Absolute, out var uri) && DownloadSchemes.IsSupported(uri) ? (uri, l.Text) : default)
             .Where(x => x.uri is not null)
@@ -30,10 +33,42 @@ public partial class LinksWindow : Wpf.Ui.Controls.FluentWindow
             SetAll(true); // importierte Liste: alles war gewollt
         foreach (var row in _rows)
             row.PropertyChanged += (_, _) => UpdateHeader();
+
+        _suggestedFolder = FileNameHelper.SuggestFolder(pageTitle, page, _rows.FirstOrDefault()?.Url);
+        FolderBox.Text = _suggestedFolder;
+        FolderCheck.IsChecked = settings.LinksIntoOwnFolder;
+        UpdateFolder();
     }
 
     public List<Uri> Selected { get; private set; } = [];
     public bool StartNow { get; private set; }
+
+    /// <summary>Gemeinsamer Zielordner für alle gewählten Links; null = wie sonst nach Kategorie.</summary>
+    public string? Folder { get; private set; }
+
+    private string OwnFolder =>
+        Path.Combine(_parentFolder, string.IsNullOrWhiteSpace(FolderBox.Text) ? _suggestedFolder : FileNameHelper.Sanitize(FolderBox.Text));
+
+    private void OnFolderChanged(object sender, RoutedEventArgs e) => UpdateFolder();
+
+    private void UpdateFolder()
+    {
+        if (FolderText is null)
+            return; // TextChanged beim Laden des Fensters
+        FolderPanel.Visibility = FolderCheck.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        string folder = OwnFolder;
+        FolderText.Text = Directory.Exists(folder) ? folder + "  ·  " + L.T("gibt es schon, die Dateien kommen dazu") : folder;
+        FolderText.ToolTip = folder;
+    }
+
+    private void OnBrowse(object sender, RoutedEventArgs e)
+    {
+        string? start = Directory.Exists(_parentFolder) ? _parentFolder : null;
+        var dialog = new Microsoft.Win32.OpenFolderDialog { Title = L.T("Wo soll der neue Ordner angelegt werden?"), InitialDirectory = start };
+        if (dialog.ShowDialog(this) == true)
+            _parentFolder = dialog.FolderName;
+        UpdateFolder();
+    }
 
     private void OnFilterChanged(object sender, TextChangedEventArgs e) => ApplyFilter();
 
@@ -72,6 +107,9 @@ public partial class LinksWindow : Wpf.Ui.Controls.FluentWindow
     {
         Selected = _rows.Where(r => r.Selected).Select(r => r.Url).ToList();
         StartNow = startNow;
+        bool own = FolderCheck.IsChecked == true;
+        Folder = own ? OwnFolder : null;
+        _settings.LinksIntoOwnFolder = own; // nächstes Mal wieder so vorschlagen
         DialogResult = Selected.Count > 0;
     }
 

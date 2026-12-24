@@ -441,9 +441,63 @@ public sealed class DownloadManager : IAsyncDisposable
             .Where(CanCleanUp)
             .Where(i => completedBefore is null || (i.CompletedAt ?? i.AddedAt) < completedBefore)
             .ToList();
-        foreach (var item in targets)
-            await RemoveAsync(item, deleteFile: false).ConfigureAwait(false);
-        return targets.Count;
+        return await RemoveManyAsync(targets, CanCleanUp).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Mehrere Downloads auf einmal aus der Liste nehmen, egal in welchem Zustand; fertige Dateien bleiben,
+    /// angefangene Teile werden gelöscht. <paramref name="still"/> wird direkt vor dem Entfernen noch einmal geprüft
+    /// (während der Rückfrage kann ein Download fertig geworden sein). Gibt die Anzahl zurück.
+    /// </summary>
+    /// <remarks>
+    /// Alle verschwinden in einem Schritt, damit die Warteschlange nicht den nächsten startet, der gleich auch entfernt wird.
+    /// Eine dadurch leere, laufende Warteschlange wird angehalten, nicht „fertig“: sonst führe der Computer
+    /// nach dem Aufräumen womöglich herunter (<see cref="DownloadQueue.After"/>).
+    /// </remarks>
+    public async Task<int> RemoveManyAsync(IEnumerable<DownloadItem> items, Func<DownloadItem, bool>? still = null)
+    {
+        var candidates = items.ToHashSet();
+        List<(DownloadItem Item, Task? Running)> removed;
+        bool stopped = false;
+        lock (_lock)
+        {
+            removed = _items.Where(i => candidates.Contains(i) && (still?.Invoke(i) ?? true)).Select(i => (i, i.RunTask)).ToList();
+            var gone = removed.Select(r => r.Item).ToHashSet();
+            _items.RemoveAll(gone.Contains);
+
+            foreach (long id in _runs.Keys.ToList())
+            {
+                bool InRun(DownloadItem i) => i.Status == DownloadStatus.Queued && i.QueueId == id
+                    || i.IsActive && _queueStarted.TryGetValue(i.Id, out long q) && q == id;
+                if (gone.Any(InRun) && !_items.Any(InRun))
+                    stopped |= _runs.Remove(id);
+            }
+            foreach (var item in gone)
+            {
+                _queueStarted.Remove(item.Id);
+                item.Cancellation?.Cancel();
+            }
+        }
+        if (stopped)
+            QueueStateChanged?.Invoke(this, EventArgs.Empty);
+
+        foreach (var (item, running) in removed)
+        {
+            if (running is not null)
+                await running.ConfigureAwait(false);
+            try
+            {
+                DeletePartialFiles(item);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Ein gesperrter Rest soll nicht verhindern, dass die übrigen verschwinden.
+            }
+            _database.Delete(item.Id);
+            ItemRemoved?.Invoke(this, item);
+        }
+        PumpQueue();
+        return removed.Count;
     }
 
     /// <summary>Datei verwerfen und von vorne laden.</summary>

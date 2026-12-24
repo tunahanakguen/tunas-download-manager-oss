@@ -356,4 +356,55 @@ public sealed class QueueTests : IDisposable
         Assert.Equal(["halb.bin", "sync.bin"], manager.Items.Select(i => i.FileName).Order());
         Assert.Equal(["halb.bin", "sync.bin"], new DownloadDatabase(DatabasePath).LoadAll().Select(i => i.FileName).Order());
     }
+
+    [Fact]
+    public async Task RemoveMany_RunningQueue_StartsNothingNew_AndDoesNotCountAsFinished()
+    {
+        await using var server = await TestFileServer.StartAsync(4 * 1024 * 1024);
+        server.ChunkDelayMs = 50;
+        await using var manager = NewManager(parallel: 1);
+        bool finished = false;
+        manager.QueueFinished += (_, _) => finished = true;
+        var items = Enumerable.Range(0, 4)
+            .Select(n => manager.Add(new NewDownload(server.FileUri) { FileName = $"d{n}.bin" }, startNow: false)).ToList();
+        manager.StartQueue();
+        await WaitFor(() => items.Count(i => i.Status == DownloadStatus.Downloading) == 1);
+
+        // Nur die wartenden: der laufende bleibt, die Warteschlange läuft weiter.
+        Assert.Equal(3, await manager.RemoveManyAsync(items, i => i.Status == DownloadStatus.Queued));
+        Assert.True(Assert.Single(manager.Items).IsActive);
+        Assert.True(manager.QueueRunning);
+
+        // Auch der laufende: abgebrochen, Reste weg, Warteschlange angehalten statt „fertig“.
+        Assert.Equal(1, await manager.RemoveManyAsync(items));
+        Assert.Empty(manager.Items);
+        Assert.False(manager.QueueRunning);
+        Assert.False(finished);
+        Assert.Empty(new DownloadDatabase(DatabasePath).LoadAll());
+        Assert.Empty(Directory.GetFiles(_directory, "d*.bin*"));
+    }
+
+    // ---------- Gemeinsamer Ordner für viele Links ----------
+
+    [Theory]
+    [InlineData("Urlaub: Bilder / 2026?", "https://www.example.org/a", "Urlaub_ Bilder _ 2026_")]
+    [InlineData("  ", "https://www.example.org/a", "example.org")]
+    [InlineData(null, @"C:\Listen\Meine Links.txt", "Meine Links")]
+    [InlineData(null, "3 Adressen aus dem Muster", "files.example.net")]
+    [InlineData("..", null, "download")]
+    public void SuggestFolder_IsSafeAndReadable(string? title, string? source, string expected) =>
+        Assert.Equal(expected, FileNameHelper.SuggestFolder(title, source, new Uri("https://files.example.net/1.zip")));
+
+    [Fact]
+    public async Task Links_WithSharedFolder_LandTogether_RegardlessOfCategory()
+    {
+        await using var server = await TestFileServer.StartAsync(32 * 1024);
+        await using var manager = NewManager();
+        string folder = Path.Combine(_directory, "Neuer Ordner");
+        var items = new[] { "a.zip", "b.mp4", "c.pdf" }
+            .Select(name => manager.Add(new NewDownload(server.FileUri) { FileName = name, Directory = folder }, startNow: false)).ToList();
+        manager.StartQueue();
+        await WaitFor(() => items.All(i => i.Status == DownloadStatus.Completed));
+        Assert.Equal(["a.zip", "b.mp4", "c.pdf"], Directory.GetFiles(folder).Select(Path.GetFileName).Order());
+    }
 }
