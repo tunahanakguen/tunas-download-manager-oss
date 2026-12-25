@@ -7,7 +7,7 @@
 #define AppName "TUNAS Download Manager"
 #define AppExe "TunasDM.exe"
 #ifndef AppVersion
-  #define AppVersion "0.8.0"
+  #define AppVersion "0.8.1"
 #endif
 #ifndef PublishDir
   #define PublishDir "..\artifacts\publish"

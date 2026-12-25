@@ -121,8 +121,10 @@ public sealed class ManagementTests : IDisposable
         var completed = new TaskCompletionSource();
         manager.ItemCompleted += (_, _) => completed.TrySetResult();
 
-        var item = manager.Add(new NewDownload(server.FileUri), startNow: true);
+        // Erst prüfen, dann starten: sonst kann der Server schneller antworten als die Prüfung.
+        var item = manager.Add(new NewDownload(server.FileUri), startNow: false);
         Assert.Equal("test.bin", item.DisplayName);
+        manager.Start(item);
         await completed.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
         Assert.Equal("vom-server.zip", item.DisplayName);
