@@ -235,6 +235,18 @@ public sealed class Download : IDownloadJob
     /// <summary>Lädt bis zum Ende. Bei Abbruch wird der Stand gesichert und eine OperationCanceledException geworfen.</summary>
     public async Task RunAsync(CancellationToken cancellationToken = default)
     {
+        try
+        {
+            await RunCoreAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            ReleaseTarget();
+        }
+    }
+
+    private async Task RunCoreAsync(CancellationToken cancellationToken)
+    {
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         OpenedRange? firstResponse = _state is null ? await ProbeAsync(cts.Token).ConfigureAwait(false) : null;
 
@@ -346,13 +358,30 @@ public sealed class Download : IDownloadJob
         }
     }
 
-    private static void SetTarget(DownloadState state, DownloadRequest request, string name)
+    private void SetTarget(DownloadState state, DownloadRequest request, string name)
     {
         string directory = Path.GetFullPath(request.TargetDirectory);
         Directory.CreateDirectory(directory);
         // Beim Ersetzen bleibt der Name; die alte Datei bleibt bis zum Ende unberührt (Teil-Datei: name.tunasdm).
-        state.FilePath = Path.Combine(directory, request.ReplaceExisting ? name : FileNameHelper.MakeUnique(directory, name));
+        if (request.ReplaceExisting)
+        {
+            state.FilePath = Path.Combine(directory, name);
+        }
+        else
+        {
+            ReleaseTarget(); // erneuter Versuch: der eigene Name ist wieder frei
+            state.FilePath = _reservedTarget = FileNameHelper.ReserveUnique(directory, name);
+        }
         state.Segments = [new SegmentState { Start = 0, Position = 0, End = state.TotalSize >= 0 ? state.TotalSize : long.MaxValue }];
+    }
+
+    /// <summary>Name, den dieser Download belegt, bis seine Dateien angelegt sind bzw. er endet.</summary>
+    private string? _reservedTarget;
+
+    private void ReleaseTarget()
+    {
+        if (Interlocked.Exchange(ref _reservedTarget, null) is { } path)
+            FileNameHelper.Release(path);
     }
 
     // ---------- FTP ----------
@@ -868,7 +897,7 @@ public sealed class Download : IDownloadJob
             target = Path.Combine(directory, FileNameHelper.MakeUnique(directory, Path.GetFileName(target)));
 
         File.Move(DownloadStateStore.TempPathOf(state.FilePath), target, overwrite: state.ReplaceExisting);
-        File.Delete(DownloadStateStore.StatePathOf(state.FilePath));
+        DownloadStateStore.Delete(DownloadStateStore.StatePathOf(state.FilePath));
         if (state.LastModified is { } lastModified)
             File.SetLastWriteTimeUtc(target, lastModified.UtcDateTime);
         state.FilePath = target;

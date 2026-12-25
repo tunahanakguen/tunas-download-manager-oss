@@ -407,4 +407,46 @@ public sealed class QueueTests : IDisposable
         await WaitFor(() => items.All(i => i.Status == DownloadStatus.Completed));
         Assert.Equal(["a.zip", "b.mp4", "c.pdf"], Directory.GetFiles(folder).Select(Path.GetFileName).Order());
     }
+
+    /// <summary>
+    /// Beim Start sucht ein Download im Ordner nach angefangenen Dateien und liest dabei die Stände der anderen.
+    /// Das darf keinen stören, der gerade speichert oder fertig wird (sonst lud er als „name (1)“ noch einmal).
+    /// </summary>
+    [Fact]
+    public async Task ManyDownloads_InOneFolder_NeverLoadTwice()
+    {
+        await using var server = await TestFileServer.StartAsync(8 * 1024);
+        await using var manager = NewManager(parallel: 8);
+        string folder = Path.Combine(_directory, "Viele");
+        Directory.CreateDirectory(folder);
+        using var stop = new CancellationTokenSource();
+        var readers = Enumerable.Range(0, 3).Select(_ => Task.Run(() =>
+        {
+            while (!stop.IsCancellationRequested)
+                DownloadStateStore.FindByUrl(folder, new Uri("https://example.org/gibt-es-nicht"));
+        })).ToList();
+        var names = Enumerable.Range(0, 60).Select(i => $"datei{i:00}.bin").ToList();
+        var items = names.Select(name =>
+            manager.Add(new NewDownload(server.FileUri) { FileName = name, Directory = folder }, startNow: false)).ToList();
+        manager.StartQueue();
+        await WaitFor(() => items.All(i => i.Status == DownloadStatus.Completed));
+        await stop.CancelAsync();
+        await Task.WhenAll(readers);
+        Assert.Equal(names, Directory.GetFiles(folder).Select(Path.GetFileName).Order());
+    }
+
+    /// <summary>Gleicher Name von verschiedenen Adressen, gleichzeitig gestartet: jeder bekommt seine eigene Datei.</summary>
+    [Fact]
+    public async Task SameName_StartedTogether_GetsOwnFiles()
+    {
+        await using var server = await TestFileServer.StartAsync(8 * 1024);
+        await using var manager = NewManager(parallel: 8);
+        string folder = Path.Combine(_directory, "Gleich");
+        var items = Enumerable.Range(0, 24).Select(i => manager.Add(
+            new NewDownload(new Uri(server.FileUri + "?n=" + i)) { FileName = "bild.jpg", Directory = folder }, startNow: false)).ToList();
+        manager.StartQueue();
+        await WaitFor(() => items.All(i => i.Status == DownloadStatus.Completed));
+        Assert.Equal(24, Directory.GetFiles(folder).Length);
+        Assert.Equal(24, items.Select(i => i.FilePath).Distinct().Count());
+    }
 }

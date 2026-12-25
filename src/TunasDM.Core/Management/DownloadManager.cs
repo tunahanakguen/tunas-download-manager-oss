@@ -670,8 +670,10 @@ public sealed class DownloadManager : IAsyncDisposable
             statePath = DownloadStateStore.FindByUrl(item.Directory, new Uri(item.Url));
             lock (_lock)
             {
-                if (statePath is not null && _items.Any(i => i != item && i.FilePath is { } other
-                        && string.Equals(DownloadStateStore.StatePathOf(other), statePath, StringComparison.OrdinalIgnoreCase)))
+                // Läuft dieselbe Adresse gerade an, steht ihr Pfad noch nicht fest: der Stand ist dann ihrer.
+                if (statePath is not null && _items.Any(i => i != item && (i.FilePath is { } other
+                        ? string.Equals(DownloadStateStore.StatePathOf(other), statePath, StringComparison.OrdinalIgnoreCase)
+                        : i.IsActive && i.Url == item.Url)))
                     statePath = null;
             }
         }

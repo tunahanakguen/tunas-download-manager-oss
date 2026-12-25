@@ -71,8 +71,37 @@ public static class FileNameHelper
         return candidate;
     }
 
+    private static readonly HashSet<string> Reserved = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Wie <see cref="MakeUnique"/>, belegt den Pfad aber sofort: starten zwei Downloads mit gleichem Namen zugleich,
+    /// gibt es von beiden noch keine Datei. Mit <see cref="Release"/> wieder freigeben.
+    /// </summary>
+    public static string ReserveUnique(string directory, string name)
+    {
+        lock (Reserved)
+        {
+            string path = Path.Combine(directory, MakeUnique(directory, name));
+            Reserved.Add(path);
+            return path;
+        }
+    }
+
+    public static void Release(string path)
+    {
+        lock (Reserved)
+            Reserved.Remove(path);
+    }
+
+    private static bool IsReserved(string path)
+    {
+        lock (Reserved)
+            return Reserved.Contains(path);
+    }
+
     private static bool IsTaken(string path) =>
-        File.Exists(path)
+        IsReserved(path)
+        || File.Exists(path)
         || File.Exists(DownloadStateStore.TempPathOf(path))
         || File.Exists(DownloadStateStore.StatePathOf(path));
 }

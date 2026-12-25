@@ -10,6 +10,12 @@ public static class DownloadStateStore
 
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 
+    /// <summary>
+    /// Ein neuer Download liest auf der Suche nach seinem Stand auch die der anderen im Ordner (<see cref="FindByUrl"/>).
+    /// Lesen, Ersetzen und Löschen dürfen sich dabei nicht überschneiden: Windows verweigert sonst das Ersetzen/Löschen.
+    /// </summary>
+    private static readonly object FileLock = new();
+
     public static string TempPathOf(string filePath) => filePath + TempExtension;
 
     public static string StatePathOf(string filePath) => filePath + StateExtension;
@@ -29,13 +35,48 @@ public static class DownloadStateStore
                 node.WriteTo(writer);
             stream.Flush(flushToDisk: true);
         }
-        File.Move(temp, statePath, overwrite: true);
+        Retry(() => File.Move(temp, statePath, overwrite: true));
+    }
+
+    /// <summary>
+    /// Stand eines fertigen Downloads entfernen. Hält ihn ein anderes Programm fest (Virenscanner), bleibt er liegen:
+    /// die Datei selbst ist vollständig, das darf kein Fehler sein.
+    /// </summary>
+    public static void Delete(string statePath)
+    {
+        try
+        {
+            Retry(() => File.Delete(statePath));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
+    /// <summary>Kurze Sperren anderer Programme (Virenscanner, Suchindex) abwarten.</summary>
+    private static void Retry(Action action)
+    {
+        for (int attempt = 1; ; attempt++)
+        {
+            try
+            {
+                lock (FileLock)
+                    action();
+                return;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && attempt < 5)
+            {
+                Thread.Sleep(20 * attempt);
+            }
+        }
     }
 
     public static DownloadState Load(string statePath)
     {
-        using var stream = File.OpenRead(statePath);
-        var state = JsonSerializer.Deserialize<DownloadState>(stream, Json)
+        byte[] json;
+        lock (FileLock)
+            json = File.ReadAllBytes(statePath);
+        var state = JsonSerializer.Deserialize<DownloadState>(json, Json)
             ?? throw new DownloadException(L.F("Stand-Datei ist leer: {0}", statePath));
         state.Cookies = Secrets.Unprotect(state.Cookies);
         state.Url = Secrets.UnprotectUrl(state.Url);
@@ -55,7 +96,7 @@ public static class DownloadStateStore
                 if (Load(file).Url == url.ToString())
                     return file;
             }
-            catch (Exception ex) when (ex is IOException or JsonException or DownloadException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or DownloadException)
             {
                 // Beschädigte oder fremde Datei: überspringen.
             }
